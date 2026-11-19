@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import FullScheduleModal from './FullScheduleModal.svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import { showToast, cn } from '$lib/shared/utils';
@@ -6,19 +7,23 @@
 	import { formatEstimatedRoundStart } from '$lib/tournament/ui/components/scheduleTiming';
 	import { printTournamentSchedule } from '$lib/tournament/ui/setup/exportShare';
 	import { getCourtDisplayName } from '$lib/tournament/courtNames';
-	import { parseScoreInput, validateRoundScores } from '$lib/tournament/scoring/scoreValidation';
-	import { fade, scale } from 'svelte/transition';
+	import {
+		parseScoreInput,
+		validateMatchScore,
+		validateRoundScores
+	} from '$lib/tournament/scoring/scoreValidation';
+	import { fade } from 'svelte/transition';
 
+	const teams = [1, 2] as const;
 	const ts = $derived(tournament.state);
 	const schedule = $derived(ts.schedule);
 	const format = $derived(ts.format);
-	const showCourtSvg = $derived(format !== 'division');
+	const showRestingPlayers = $derived(format !== 'division');
 	const allRounds = $derived(ts.allRounds);
 	const roundStartedAt = $derived(ts.roundStartedAt);
 
 	let isFullScheduleOpen = $state(false);
 	let selectedRoundIdx = $state(0);
-	let activeScoreSelector = $state<{ rIdx: number; mIdx: number; team: 1 | 2 } | null>(null);
 
 	// Sync selected round when a new round is generated or active round updates
 	$effect(() => {
@@ -100,18 +105,13 @@
 	}
 
 	function getRoundMetaLabel(round: any, idx: number) {
-		if (!round.completed) {
-			return `EST. START: ${formatEstimatedRoundStart(ts, idx)}`;
+		if (!round.completed && !ts.completedAt) {
+			return `Estimated start: ${formatEstimatedRoundStart(ts, idx)}`;
 		}
 		if (round.durationSeconds == null) {
 			return 'FINISHED';
 		}
 		return `FINISHED · ${Math.round(round.durationSeconds / 60)} MIN`;
-	}
-
-	function getMatchWinner(match: any) {
-		if (match.score1 == null || match.score2 == null) return null;
-		return match.score1 > match.score2 ? 1 : 2;
 	}
 
 	function handlePrintSchedule() {
@@ -122,7 +122,7 @@
 <div class="relative z-10 w-full font-sans select-none">
 	<!-- Round Switcher Tabs (Minimal & Borderless) -->
 	<div
-		class="mb-8 flex scrollbar-none items-center gap-2 overflow-x-auto border-b border-border/10 pb-4"
+		class="mb-4 flex scrollbar-none items-center gap-2 overflow-x-auto border-b border-border pb-4"
 	>
 		{#each schedule as round, idx}
 			{@const isActiveRound = idx === schedule.length - 1}
@@ -131,17 +131,19 @@
 				type="button"
 				onclick={() => (selectedRoundIdx = idx)}
 				class={cn(
-					'flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-black tracking-wider uppercase transition-all duration-200',
+					'flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold tracking-normal  transition-all duration-200',
 					isSelected
-						? 'bg-foreground text-background shadow-sm shadow-foreground/5'
-						: 'border border-border/10 bg-foreground/[0.02] text-foreground/45 hover:bg-foreground/[0.05] hover:text-foreground'
+						? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
+						: 'border border-border bg-foreground/[0.02] text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
 				)}
 			>
 				{round.name || `Round ${round.number}`}
-				{#if isActiveRound && !round.completed}
+				{#if isActiveRound && !round.completed && !ts.completedAt}
 					<span class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent"></span>
 				{:else if round.completed}
-					<span class="inline-block text-[10px] font-bold text-[#34C759]">✓</span>
+					<span class="inline-block text-xs font-bold text-success"
+						><Icons name="check" size={16} /></span
+					>
 				{/if}
 			</button>
 		{/each}
@@ -149,7 +151,7 @@
 			<button
 				type="button"
 				onclick={handlePrintSchedule}
-				class="ml-auto min-h-[44px] shrink-0 cursor-pointer rounded-lg border border-border/10 bg-foreground/[0.02] px-4 py-2.5 text-xs font-black tracking-wider text-foreground/45 uppercase transition-all duration-200 hover:bg-foreground/[0.05] hover:text-foreground"
+				class="control-button control-secondary ml-auto min-h-[44px] shrink-0 cursor-pointer rounded-lg border border-border bg-foreground/[0.02] px-4 py-2.5 text-xs font-semibold tracking-normal text-muted-foreground transition-all duration-200 hover:bg-foreground/[0.05] hover:text-foreground"
 			>
 				Print schedule
 			</button>
@@ -159,59 +161,59 @@
 	{#if schedule[selectedRoundIdx]}
 		{@const round = schedule[selectedRoundIdx]}
 		{@const idx = selectedRoundIdx}
+		{@const nextMissing = round.matches.findIndex((match) => !!validateMatchScore(match, ts))}
+		{@const ready = nextMissing < 0 && validateRoundScores(round, ts).length === 0}
 		{@const isActiveRound = idx === schedule.length - 1}
 
 		<div class="animate-fade-in space-y-8" transition:fade={{ duration: 250 }}>
 			<!-- Round Info Banner -->
 			<div
-				class="flex flex-col items-start justify-between gap-4 border-b border-border/20 pb-4 sm:flex-row sm:items-center"
+				class="flex flex-col items-start justify-between gap-4 border-b border-border pb-4 sm:flex-row sm:items-center"
 			>
 				<div class="space-y-1">
 					<div class="flex items-center gap-3">
 						<h3
-							class="font-display text-3xl leading-none font-black tracking-normal text-foreground"
+							class="font-display text-3xl leading-none font-semibold tracking-normal text-foreground"
 						>
 							{round.name || `Round ${round.number}`}
 						</h3>
 
-						{#if !round.completed && !roundStartedAt && isActiveRound}
+						{#if !round.completed && !ts.completedAt && !roundStartedAt && isActiveRound}
 							<button
 								type="button"
-								class="flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-[11px] font-black tracking-wider text-background uppercase shadow-sm transition-all active:scale-95"
+								class="control-button control-primary flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs font-semibold tracking-normal text-background shadow-sm transition-all active:scale-95"
 								onclick={(e) => {
 									e.stopPropagation();
 									tournament.updateField('roundStartedAt', Date.now());
 								}}
 							>
-								▶ START ROUND
+								<Icons name="play" size={16} /> START ROUND
 							</button>
 						{/if}
 					</div>
-					<p
-						class="text-[11px] leading-none font-black tracking-wider text-foreground/35 uppercase"
-					>
+					<p class="text-xs leading-normal font-semibold tracking-normal text-muted-foreground">
 						{getRoundMetaLabel(round, idx)}
 					</p>
 				</div>
 
 				<div class="flex items-center gap-2">
-					{#if round.completed}
+					{#if round.completed || ts.completedAt}
 						<span
-							class="flex items-center gap-2 rounded-md border border-[#34C759]/10 bg-[#34C759]/5 px-3 py-1.5 text-xs font-black tracking-wider text-[#34C759] uppercase"
+							class="flex items-center gap-2 rounded-md border border-success/10 bg-mint/5 px-3 py-1.5 text-xs font-semibold tracking-normal text-success"
 						>
-							<div class="h-1.5 w-1.5 rounded-full bg-[#34C759]"></div>
+							<div class="h-1.5 w-1.5 rounded-full bg-mint"></div>
 							COMPLETED
 						</span>
 					{:else if roundStartedAt && isActiveRound}
 						<span
-							class="flex items-center gap-2 rounded-md border border-accent/15 bg-accent/5 px-3 py-1.5 text-xs font-black tracking-wider text-accent uppercase"
+							class="flex items-center gap-2 rounded-md border border-accent/15 bg-accent/5 px-3 py-1.5 text-xs font-semibold tracking-normal text-accent-ink"
 						>
 							<div class="h-1.5 w-1.5 rounded-full bg-accent"></div>
-							LIVE NOW
+							In progress
 						</span>
 					{:else}
 						<span
-							class="flex items-center gap-2 rounded-md border border-border/10 bg-foreground/[0.02] px-3 py-1.5 text-xs font-black tracking-wider text-foreground/40 uppercase"
+							class="flex items-center gap-2 rounded-md border border-border bg-foreground/[0.02] px-3 py-1.5 text-xs font-semibold tracking-normal text-muted-foreground"
 						>
 							<div class="h-1.5 w-1.5 rounded-full bg-foreground/20"></div>
 							STANDBY
@@ -221,17 +223,23 @@
 			</div>
 
 			<!-- Resting Players (if any) -->
-			{#if showCourtSvg && round.byes && round.byes.length > 0}
-				<div class="flex flex-wrap items-center gap-2 rounded-xl border border-border/10 bg-foreground/[0.02] p-4 text-xs">
-					<span class="font-black tracking-wider text-foreground/45 uppercase mr-2 flex items-center gap-1.5">
+			{#if showRestingPlayers && round.byes && round.byes.length > 0}
+				<div
+					class="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-foreground/[0.02] p-4 text-xs"
+				>
+					<span
+						class="mr-2 flex items-center gap-1.5 font-semibold tracking-normal text-muted-foreground"
+					>
 						Resting Players:
 					</span>
 					<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
 						{#each round.byes as p, bIdx}
 							{#if bIdx > 0}
-								<span class="text-foreground/15 select-none">•</span>
+								<span class="text-muted-foreground select-none">•</span>
 							{/if}
-							<span class="rounded border border-border/5 bg-foreground/[0.04] px-2 py-0.5 font-semibold text-foreground">
+							<span
+								class="rounded border border-border bg-foreground/[0.04] px-2 py-0.5 font-semibold text-foreground"
+							>
 								{p.name}
 							</span>
 						{/each}
@@ -239,10 +247,28 @@
 				</div>
 			{/if}
 
+			{#if !round.completed && !ts.completedAt}
+				<div class="round-progress" aria-live="polite">
+					{#if nextMissing >= 0}
+						{@const next = round.matches[nextMissing]}
+						<span>Next result</span><a href={'#score-' + idx + '-' + nextMissing}
+							><span
+								>{getCourtName(
+									next.court,
+									format === 'division' ? next.team1[0]?.division : null
+								)}</span
+							> <span aria-hidden="true">↓</span></a
+						>
+					{:else if ready}<span>All results entered</span><a href="#finish-round"
+							>Finish this round <span aria-hidden="true">↓</span></a
+						>
+					{:else}<span>Review this round before finishing.</span>{/if}
+				</div>
+			{/if}
 			<!-- Active Matches Display (Television Scoreboard Grid) -->
 			<div
-				class={cn('grid', showCourtSvg ? 'gap-6' : 'gap-3')}
-				style="grid-template-columns: {ts.gridColumns > 0
+				class="match-grid grid items-start gap-4"
+				style="--match-columns: {ts.gridColumns > 0
 					? `repeat(${ts.gridColumns}, minmax(0, 1fr))`
 					: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))'}; font-size: {ts.textSize}%;"
 			>
@@ -250,363 +276,113 @@
 					{@const isSelectedMatch = ts.ui.selectedMatchId === `round-${idx}-match-${mIdx}`}
 					{@const matchDivision =
 						format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
-					{@const winner = getMatchWinner(match)}
-
-					{#if showCourtSvg}
-						<div class="flex flex-col">
-							<!-- Court Header Outside (Only for Court SVG mode) -->
-							<div class="mb-2 flex items-center justify-between text-xs font-black tracking-wider text-foreground/50 uppercase">
-								<div class="flex items-center gap-2">
-									{#if matchDivision}
-										<span class="text-accent">DIV {matchDivision}</span>
-										<span class="text-foreground/15">•</span>
-									{/if}
-									<span class="text-foreground/90 font-black text-sm tracking-normal">{getCourtName(match.court, matchDivision)}</span>
-								</div>
-							</div>
-
-							<!-- Court SVG Card -->
-							<div
-								class={cn(
-									'relative overflow-hidden rounded-xl border border-border/10 p-6 shadow-lg shadow-black/10 bg-[#3888FF]',
-									isSelectedMatch && 'z-10 ring-2 ring-accent/60 shadow-xl'
-								)}
+					{@const editable = !round.completed && !ts.completedAt}
+					{@const issue = validateMatchScore(match, ts)}
+					<article
+						class="match-sheet"
+						class:selected={isSelectedMatch}
+						id={'score-' + idx + '-' + mIdx}
+					>
+						<header>
+							<h4>
+								{getCourtName(match.court, matchDivision)}{#if matchDivision}
+									· Division {matchDivision}{/if}
+							</h4>
+							<span class:pending={editable && !!issue}
+								>{editable ? (issue ? 'Awaiting result' : 'Result entered') : 'Final score'}</span
 							>
-								<!-- Court Background SVG (Inlined for reliability) -->
-								<div class="absolute inset-0 pointer-events-none z-0">
-									<svg class="h-full w-full" viewBox="0 0 720 360" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg">
-										<rect width="720" height="360" fill="#3888FF"/>
-										<rect x="4" y="4" width="712" height="352" stroke="white" stroke-width="3" fill="none" stroke-opacity="0.9"/>
-										<line x1="110" y1="4" x2="110" y2="356" stroke="white" stroke-width="2.5" stroke-opacity="0.85"/>
-										<line x1="610" y1="4" x2="610" y2="356" stroke="white" stroke-width="2.5" stroke-opacity="0.85"/>
-										<line x1="110" y1="180" x2="610" y2="180" stroke="white" stroke-width="2.5" stroke-opacity="0.85"/>
-										<line x1="360" y1="0" x2="360" y2="360" stroke="white" stroke-width="3" stroke-opacity="0.6"/>
-										<line x1="360" y1="0" x2="360" y2="360" stroke="#007AFF" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.4"/>
-									</svg>
-								</div>
-								<div class="absolute inset-0 bg-black/20 pointer-events-none z-0"></div>
-
-								<div class="relative z-10 flex flex-col h-full items-center justify-center">
-									<!-- Symmetrical Court Layout -->
-									<div class="grid grid-cols-[1fr_48px_1fr] items-center w-full py-8 text-center">
-										<!-- Team 1 (Left Half) -->
-										<div class="flex flex-col text-center items-center justify-center">
-											{#each match.team1 as p}
-												<span
-													class="text-sm font-black tracking-wide break-words text-white sm:text-base"
-													style="text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;"
-												>
-													{p.name}
-												</span>
-											{/each}
-										</div>
-
-										<!-- Middle net area VS -->
-										<div class="flex items-center justify-center">
-											<span
-												class="px-1 text-[11px] font-black tracking-wider uppercase select-none text-white/65"
-												style="text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;"
-											>
-												VS
-											</span>
-										</div>
-
-										<!-- Team 2 (Right Half) -->
-										<div class="flex flex-col text-center items-center justify-center">
-											{#each match.team2 as p}
-												<span
-													class="text-sm font-black tracking-wide break-words text-white sm:text-base"
-													style="text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;"
-												>
-													{p.name}
-												</span>
-											{/each}
-										</div>
-									</div>
-								</div>
-
-								{#if match.score1 != null && match.score2 != null && !round.completed}
-									<div class="absolute top-4 right-4 z-20 animate-fade-in" in:scale={{ duration: 400 }}>
-										<div class="h-1.5 w-1.5 rounded-full bg-accent"></div>
-									</div>
-								{/if}
-							</div>
-
-							<!-- Score Entry Row (Below Card) -->
-							<div class="mt-3 flex items-center justify-center gap-2 relative">
-								{#if !round.completed}
+						</header>
+						{#each teams as team}
+							{@const side = team === 1 ? match.team1 : match.team2}
+							{@const value = team === 1 ? match.score1 : match.score2}
+							<div class="team-line">
+								<span class="team-names">{side.map((player) => player.name).join(' & ')}</span>
+								{#if editable}
 									<input
+										class="control-score"
 										type="text"
 										inputmode="numeric"
 										pattern="[0-9]*"
 										enterkeyhint="done"
-										aria-label={`${round.name || `Round ${round.number}`} match ${mIdx + 1} team 1 score`}
-										class="h-[52px] w-14 cursor-pointer rounded-lg text-center text-lg font-black transition-all outline-none border border-border/10 bg-[#0d1117] text-foreground focus:border-[#007AFF] focus:bg-[#007AFF]/5"
-										placeholder="0"
-										value={match.score1 != null ? match.score1 : ''}
-										onfocus={(e) => {
-											(e.target as HTMLInputElement).select();
-											activeScoreSelector = { rIdx: idx, mIdx: mIdx, team: 1 };
-										}}
-										onclick={() => {
-											activeScoreSelector = { rIdx: idx, mIdx: mIdx, team: 1 };
+										aria-label={`${round.name || 'Round ' + round.number} match ${mIdx + 1} team ${team} score`}
+										placeholder="–"
+										value={value ?? ''}
+										onfocus={(e) => e.currentTarget.select()}
+										onkeydown={(e) => {
+											if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
 										}}
 										oninput={(e) => {
-											const el = e.target as HTMLInputElement;
-											const val = parseScoreInput(el.value, ts.pointsPerMatch);
-											if (val == null && el.value.trim() !== '') {
-												el.value = match.score1 != null ? String(match.score1) : '';
+											const el = e.currentTarget;
+											const score = parseScoreInput(el.value, ts.pointsPerMatch);
+											if (score === null && el.value.trim()) {
+												el.value = value == null ? '' : String(value);
 												showToast('Scores must be whole numbers', 'error');
 												return;
 											}
-											handleScoreChange(idx, mIdx, 1, val);
+											handleScoreChange(idx, mIdx, team, score);
 										}}
 									/>
-									<span class="text-foreground/25 font-bold">-</span>
-									<input
-										type="text"
-										inputmode="numeric"
-										pattern="[0-9]*"
-										enterkeyhint="done"
-										aria-label={`${round.name || `Round ${round.number}`} match ${mIdx + 1} team 2 score`}
-										class="h-[52px] w-14 cursor-pointer rounded-lg text-center text-lg font-black transition-all outline-none border border-border/10 bg-[#0d1117] text-foreground focus:border-[#007AFF] focus:bg-[#007AFF]/5"
-										placeholder="0"
-										value={match.score2 != null ? match.score2 : ''}
-										onfocus={(e) => {
-											(e.target as HTMLInputElement).select();
-											activeScoreSelector = { rIdx: idx, mIdx: mIdx, team: 2 };
-										}}
-										onclick={() => {
-											activeScoreSelector = { rIdx: idx, mIdx: mIdx, team: 2 };
-										}}
-										oninput={(e) => {
-											const el = e.target as HTMLInputElement;
-											const val = parseScoreInput(el.value, ts.pointsPerMatch);
-											if (val == null && el.value.trim() !== '') {
-												el.value = match.score2 != null ? String(match.score2) : '';
-												showToast('Scores must be whole numbers', 'error');
-												return;
-											}
-											handleScoreChange(idx, mIdx, 2, val);
-										}}
-									/>
-
-									{#if activeScoreSelector && activeScoreSelector.rIdx === idx && activeScoreSelector.mIdx === mIdx}
-										{@const selectedTeam = activeScoreSelector.team}
-										<!-- Backdrop to close -->
-										<button
-											type="button"
-											aria-label="Close score picker"
-											class="fixed inset-0 z-40 bg-transparent"
-											onclick={() => (activeScoreSelector = null)}
-										></button>
-										<!-- Popover Selector -->
-										<div
-											class="absolute top-full left-1/2 -translate-x-1/2 mt-2 z-50 bg-[#0d1117] border border-border/20 rounded-xl p-3 shadow-2xl backdrop-blur-md w-[240px]"
-										>
-											<div class="mb-2 text-center text-[9px] font-black tracking-wider text-foreground/40 uppercase">
-												Select Score for Team {selectedTeam}
-											</div>
-											<div class="grid grid-cols-4 gap-2 max-h-[208px] overflow-y-auto pr-0.5 custom-scrollbar">
-												{#each Array.from({ length: (ts.pointsPerMatch || 24) + 1 }, (_, i) => i) as val}
-													<button
-														type="button"
-														class="h-[44px] w-[44px] flex items-center justify-center text-xs font-black rounded-md border border-border/10 bg-foreground/[0.02] text-foreground hover:bg-[#007AFF] hover:border-[#007AFF] hover:text-white transition-all cursor-pointer"
-														onclick={() => {
-															handleScoreChange(idx, mIdx, selectedTeam, val);
-															activeScoreSelector = null;
-														}}
-													>
-														{val}
-													</button>
-												{/each}
-											</div>
-										</div>
-									{/if}
 								{:else}
-									<div class="flex items-center gap-3 rounded-lg border border-border/10 bg-foreground/[0.02] px-4 py-2 text-sm font-black select-none">
-										<span class={winner === 1 ? 'text-foreground' : 'text-foreground/35'}>
-											{match.score1}
-										</span>
-										<span class="text-foreground/20">-</span>
-										<span class={winner === 2 ? 'text-foreground' : 'text-foreground/35'}>
-											{match.score2}
-										</span>
-									</div>
+									<strong class="final-score">{value ?? '–'}</strong>
 								{/if}
 							</div>
-
-							<!-- Complete/Edit Controls -->
-							{#if round.completed}
-								<div class="mt-2 flex justify-center">
-									<button
-										type="button"
-										class="min-h-[44px] cursor-pointer px-3 text-[9px] font-black tracking-wider uppercase transition-colors text-foreground/40 hover:text-foreground"
-										onclick={() => handleEditRound(idx, mIdx)}
-									>
-										Edit Result
-									</button>
-								</div>
-							{/if}
-						</div>
-					{:else}
-						<div
-							class={cn(
-								'group relative overflow-hidden border-b border-border/10 pt-5 pb-5 transition-all duration-200 first:pt-1 last:border-0 -mx-4 px-4',
-								isSelectedMatch && 'z-10 scale-[1.005] rounded-r-md border-l-2 border-l-accent bg-foreground/[0.02]'
-							)}
-						>
-							<!-- Match Header (Court Info) -->
-							<div
-								class="mb-2.5 flex items-center justify-between py-1 text-[10px] font-black tracking-wider text-foreground/40 uppercase"
+						{/each}
+						{#if editable && format !== 'division'}
+							<details class="score-choices">
+								<summary>Pick a score</summary>
+								{#each teams as team}
+									<fieldset>
+										<legend
+											>{(team === 1 ? match.team1 : match.team2)
+												.map((p) => p.name)
+												.join(' & ')}</legend
+										>
+										<div class="choice-grid">
+											{#each Array.from({ length: (ts.pointsPerMatch || 24) + 1 }, (_, i) => i) as points}
+												<button
+													type="button"
+													class="control-secondary"
+													onclick={(e) => {
+														handleScoreChange(idx, mIdx, team, points);
+														const details = e.currentTarget.closest('details');
+														if (details) {
+															details.open = false;
+															details.querySelector('summary')?.focus();
+														}
+													}}>{points}</button
+												>
+											{/each}
+										</div>
+									</fieldset>
+								{/each}
+							</details>
+						{:else if !editable && !ts.completedAt}
+							<button
+								type="button"
+								class="control-button control-ghost"
+								onclick={() => handleEditRound(idx, mIdx)}>Edit Result</button
 							>
-								<div class="flex items-center gap-2">
-									{#if matchDivision}
-										<span class="text-accent">DIV {matchDivision}</span>
-										<span class="text-foreground/15">•</span>
-									{/if}
-									<span>{getCourtName(match.court, matchDivision)}</span>
-								</div>
-								<span>
-									{ts.scoringMode === 'total'
-										? 'Symmetric'
-										: ts.scoringMode === 'race'
-											? 'Race'
-											: 'Timed'}
-								</span>
-							</div>
-
-							<!-- Scoreboard Grid Row -->
-							<div class="grid grid-cols-[1fr_auto_1fr] items-center gap-4 py-2.5">
-								<!-- Team 1 (Left) -->
-								<div class="flex min-w-0 flex-col text-right">
-									{#each match.team1 as p}
-										<span class="text-xs font-black tracking-wide break-words text-foreground sm:text-sm">
-											{p.name}
-										</span>
-									{/each}
-								</div>
-
-								<!-- Digital Scoreboard Center -->
-								<div class="flex items-center gap-2">
-									{#if !round.completed}
-										<input
-											type="text"
-											inputmode="numeric"
-											pattern="[0-9]*"
-											enterkeyhint="done"
-											aria-label={`${round.name || `Round ${round.number}`} match ${mIdx + 1} team 1 score`}
-											class="h-12 w-12 cursor-pointer rounded-lg border border-white/10 bg-[#0d1117] text-center text-xl font-bold text-foreground transition-all outline-none placeholder:text-foreground/20 focus:border-[#007AFF] focus:bg-[#007AFF]/5"
-											placeholder="0"
-											value={match.score1 != null ? match.score1 : ''}
-											onfocus={(e) => (e.target as HTMLInputElement).select()}
-											oninput={(e) => {
-												const el = e.target as HTMLInputElement;
-												const val = parseScoreInput(el.value, ts.pointsPerMatch);
-												if (val == null && el.value.trim() !== '') {
-													el.value = match.score1 != null ? String(match.score1) : '';
-													showToast('Scores must be whole numbers', 'error');
-													return;
-												}
-												handleScoreChange(idx, mIdx, 1, val);
-											}}
-										/>
-									{:else}
-										<span
-											class={cn(
-												'w-12 text-center text-2xl font-black tabular-nums select-none',
-												winner === 1 ? 'text-foreground' : 'text-foreground/20'
-											)}
-										>
-											{match.score1}
-										</span>
-									{/if}
-
-									<span class="px-1 text-[11px] font-black tracking-wider text-foreground/20 uppercase select-none">VS</span>
-
-									{#if !round.completed}
-										<input
-											type="text"
-											inputmode="numeric"
-											pattern="[0-9]*"
-											enterkeyhint="done"
-											aria-label={`${round.name || `Round ${round.number}`} match ${mIdx + 1} team 2 score`}
-											class="h-12 w-12 cursor-pointer rounded-lg border border-white/10 bg-[#0d1117] text-center text-xl font-bold text-foreground transition-all outline-none placeholder:text-foreground/20 focus:border-[#007AFF] focus:bg-[#007AFF]/5"
-											placeholder="0"
-											value={match.score2 != null ? match.score2 : ''}
-											onfocus={(e) => (e.target as HTMLInputElement).select()}
-											oninput={(e) => {
-												const el = e.target as HTMLInputElement;
-												const val = parseScoreInput(el.value, ts.pointsPerMatch);
-												if (val == null && el.value.trim() !== '') {
-													el.value = match.score2 != null ? String(match.score2) : '';
-													showToast('Scores must be whole numbers', 'error');
-													return;
-												}
-												handleScoreChange(idx, mIdx, 2, val);
-											}}
-										/>
-									{:else}
-										<span
-											class={cn(
-												'w-12 text-center text-2xl font-black tabular-nums select-none',
-												winner === 2 ? 'text-foreground' : 'text-foreground/20'
-											)}
-										>
-											{match.score2}
-										</span>
-									{/if}
-								</div>
-
-								<!-- Team 2 (Right) -->
-								<div class="flex min-w-0 flex-col text-left">
-									{#each match.team2 as p}
-										<span class="text-xs font-black tracking-wide break-words text-foreground sm:text-sm">
-											{p.name}
-										</span>
-									{/each}
-								</div>
-							</div>
-
-							<!-- Complete/Edit Controls -->
-							{#if round.completed}
-								<div class="mt-1 flex justify-center pt-2">
-									<button
-										type="button"
-										class="min-h-[44px] cursor-pointer px-3 text-[9px] font-black tracking-wider text-foreground/40 uppercase transition-colors hover:text-foreground"
-										onclick={() => handleEditRound(idx, mIdx)}
-									>
-										Edit Result
-									</button>
-								</div>
-							{/if}
-
-							{#if match.score1 != null && match.score2 != null && !round.completed}
-								<div class="absolute top-4 right-4 z-20 animate-fade-in" in:scale={{ duration: 400 }}>
-									<div class="h-1.5 w-1.5 rounded-full bg-accent"></div>
-								</div>
-							{/if}
-						</div>
-					{/if}
+						{/if}
+					</article>
 				{/each}
 			</div>
 
 			<!-- Rest Rotation (Manual Byes) & Completion Panel (Only for Active Round) -->
-			{#if !round.completed && isActiveRound}
-				<div class="space-y-8 border-t border-border/10 pt-8">
+			{#if !round.completed && !ts.completedAt && isActiveRound}
+				<div class="flex flex-col gap-5 border-t border-border pt-5">
 					{#if format !== 'division'}
 						<div class="space-y-4">
 							<div class="flex items-center justify-between">
 								<div class="space-y-0.5">
-									<h4 class="text-[10px] font-black tracking-wider text-foreground uppercase">
+									<h4 class="text-xs font-semibold tracking-normal text-foreground">
 										Rest Rotation
 									</h4>
-									<p class="text-[8px] tracking-wider text-foreground/35 uppercase">
-										Select manually for next round bypass
+									<p class="text-xs tracking-normal text-muted-foreground">
+										Choose who rests next round.
 									</p>
 								</div>
-								<span class="text-[10px] font-black tracking-wider text-accent uppercase">
-									{ts.manualByes.length} SELECTED
+								<span class="text-xs font-semibold tracking-normal text-accent-ink">
+									{ts.manualByes.length} selected
 								</span>
 							</div>
 
@@ -615,17 +391,17 @@
 									<button
 										type="button"
 										class={cn(
-											'min-h-[48px] cursor-pointer rounded-md border px-4 py-2.5 text-[9px] font-black tracking-wider uppercase transition-all',
+											'min-h-[48px] min-w-0 cursor-pointer rounded-md border px-4 py-2.5 text-xs font-semibold tracking-normal  transition-all',
 											ts.manualByes.includes(p.id)
-												? 'border-foreground bg-foreground text-background shadow-sm'
-												: 'border-border/10 bg-foreground/[0.02] text-foreground/45 hover:bg-foreground/[0.06] hover:text-foreground'
+												? 'border-foreground bg-mint text-foreground shadow-sm'
+												: 'border-border bg-foreground/[0.02] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground'
 										)}
 										onclick={() => handleToggleBye(p.id)}
 									>
 										{p.name}
 										<span
 											class={cn(
-												'ml-1.5 text-[8px] font-normal',
+												'ml-1.5 text-xs font-normal',
 												ts.manualByes.includes(p.id) ? 'text-background/55' : 'opacity-45'
 											)}>({p.byeCount || 0})</span
 										>
@@ -637,8 +413,10 @@
 
 					<!-- Complete Button -->
 					<button
+						id="finish-round"
+						style="order:-1"
 						type="button"
-						class="w-full cursor-pointer rounded-xl border-0 bg-foreground py-4 font-display text-base font-black tracking-wider text-background uppercase shadow-sm shadow-foreground/5 transition-all duration-200 active:scale-[0.99]"
+						class="control-button control-primary w-full cursor-pointer rounded-xl border-0 bg-foreground py-4 font-display text-base font-semibold tracking-normal text-background shadow-sm shadow-foreground/5 transition-all duration-200 active:scale-[0.99]"
 						onclick={() => {
 							const errors = validateRoundScores(round, {
 								scoringMode: ts.scoringMode,
@@ -658,7 +436,7 @@
 						{:else if round.name === 'Semifinal' || nextRoundPreview?.name === 'Final'}
 							GENERATING FINAL
 						{:else}
-							FINISH ROUND {round.number}
+							Finish round {round.number}
 						{/if}
 					</button>
 				</div>
@@ -672,7 +450,7 @@
 			<button
 				type="button"
 				onclick={() => (isFullScheduleOpen = true)}
-				class="min-h-[44px] cursor-pointer border-0 border-b border-border/10 bg-transparent px-3 pb-1 text-[10px] font-black tracking-wider text-foreground/40 uppercase transition-all hover:text-foreground"
+				class="min-h-[44px] cursor-pointer border-0 border-b border-border bg-transparent px-3 pb-1 text-xs font-semibold tracking-normal text-muted-foreground transition-all hover:text-foreground"
 			>
 				View Full Schedule Matrix
 			</button>
@@ -683,6 +461,136 @@
 </div>
 
 <style>
+	.match-sheet {
+		min-width: 0;
+		padding: 0 1rem 0.25rem;
+		background: var(--card);
+		border: 1px solid var(--border);
+		border-top: 3px solid var(--court-blue);
+		border-radius: 0.45rem;
+	}
+	.match-sheet.selected,
+	.match-sheet:target {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
+	}
+	.match-sheet header,
+	.round-progress,
+	.team-line {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 0.75rem;
+	}
+	.match-sheet header {
+		padding: 0.75rem 0;
+		border-bottom: 1px solid var(--border);
+		flex-wrap: wrap;
+	}
+	.match-sheet h4,
+	.round-progress a,
+	.round-progress a span,
+	.team-names {
+		min-width: 0;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+	.match-sheet h4 {
+		font: 700 1.4em/1.1 var(--font-display);
+	}
+	.match-sheet header span,
+	.round-progress {
+		font-size: 0.78rem;
+		font-weight: 650;
+	}
+	.match-sheet header span {
+		color: var(--muted-foreground);
+	}
+	.match-sheet .pending {
+		color: var(--ball-ink);
+		background: var(--ball);
+		padding: 0.2rem 0.45rem;
+	}
+	.team-line {
+		padding: 0.5rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+	.team-line:last-child {
+		border-bottom: 0;
+	}
+	.team-names {
+		font-size: 1.12em;
+		line-height: 1.25;
+		font-weight: 650;
+	}
+	.team-line input,
+	.final-score {
+		flex: none;
+		width: 3.4rem;
+		text-align: center;
+		font-size: 2em;
+	}
+	.final-score {
+		font-family: var(--font-display);
+	}
+	.score-choices summary {
+		display: flex;
+		align-items: center;
+		min-height: 44px;
+		width: fit-content;
+		color: var(--accent-ink);
+		font-size: 0.8rem;
+		font-weight: 650;
+	}
+	.score-choices summary::after {
+		content: '+';
+		margin-left: 0.5rem;
+	}
+	.score-choices[open] summary::after {
+		content: '−';
+	}
+	.score-choices fieldset {
+		margin-bottom: 0.8rem;
+	}
+	.score-choices legend {
+		font-size: 0.8rem;
+		font-weight: 650;
+		margin-bottom: 0.3rem;
+	}
+	.choice-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+		gap: 0.25rem;
+	}
+	.choice-grid button {
+		min-height: 44px;
+	}
+	.round-progress {
+		padding: 0 0.85rem;
+		border-left: 3px solid var(--primary);
+		background: var(--mint);
+		flex-wrap: wrap;
+		gap: 0.1rem 0.75rem;
+	}
+	.round-progress a {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 44px;
+		color: var(--accent-ink);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+	}
+
+	.match-grid {
+		grid-template-columns: 1fr;
+	}
+	@media (min-width: 640px) {
+		.match-grid {
+			grid-template-columns: var(--match-columns);
+		}
+	}
+
 	/* Hide scrollbar for Chrome, Safari and Opera */
 	.scrollbar-none::-webkit-scrollbar {
 		display: none;

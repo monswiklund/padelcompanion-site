@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import GlassCard from '../ui/GlassCard.svelte';
 	import { fade } from 'svelte/transition';
@@ -34,17 +35,17 @@
 	const divColors: Record<string, string> = {
 		A: 'border-accent/25',
 		B: 'border-success/25',
-		C: 'border-[#FF9500]/25'
+		C: 'border-border'
 	};
 </script>
 
 {#if format === 'division' && semiRound}
-	<div class="mb-24 animate-fade-in space-y-12 font-sans select-none">
+	<div class="animate-fade-in mb-24 space-y-12 font-sans select-none">
 		<div class="flex flex-col items-center gap-2 px-2 text-center">
-			<h3 class="font-display text-3xl font-black tracking-normal text-foreground">
+			<h3 class="font-display text-3xl font-semibold tracking-normal text-foreground">
 				Champions arena
 			</h3>
-			<p class="text-[10px] font-black tracking-wider text-foreground/35 uppercase">
+			<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 				Final placements & podium
 			</p>
 		</div>
@@ -88,12 +89,12 @@
 					<div
 						class="flex items-center justify-between border-b border-border bg-foreground/5 p-6 font-display"
 					>
-						<span class="text-[10px] font-black tracking-wider text-foreground/45 uppercase"
+						<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 							>DIVISION {div}</span
 						>
 						{#if divFinal && isCompleted(divFinal)}
 							<span
-								class="rounded-lg border border-success/20 bg-success/10 px-3 py-1 text-[9px] font-black tracking-wider text-success uppercase"
+								class="rounded-lg border border-success/20 bg-success/10 px-3 py-1 text-xs font-semibold tracking-normal text-success"
 							>
 								FINALIZED
 							</span>
@@ -105,25 +106,29 @@
 						<div class="flex items-center gap-6" in:fade={{ delay: 100 }}>
 							<div class="relative">
 								<div
-									class="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-[#FFD700]/30 bg-[#FFD700]/15"
+									class="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-border bg-warning"
 								>
-									<span class="text-3xl">🥇</span>
+									<span class="text-3xl"
+										><Icons name="medal" size={24} class="text-warning-ink" /><span class="sr-only"
+											>First place</span
+										></span
+									>
 								</div>
 								<div
-									class="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-lg border-4 border-background bg-[#FFD700]"
+									class="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-lg border-4 border-background bg-warning"
 								>
-									<span class="text-[8px] font-black text-black">1</span>
+									<span class="text-xs font-semibold text-black">1</span>
 								</div>
 							</div>
 							<div class="min-w-0 font-display">
 								<p
-									class="mb-2 text-[9px] leading-none font-black tracking-wider text-[#FFD700]/70 uppercase"
+									class="mb-2 text-xs leading-normal font-semibold tracking-normal text-warning-ink/70"
 								>
 									CHAMPION
 								</p>
 								<h4
 									class={cn(
-										'truncate text-xl font-black tracking-normal text-foreground',
+										'truncate text-xl font-semibold tracking-normal text-foreground',
 										!gold && 'text-foreground/10'
 									)}
 								>
@@ -138,23 +143,27 @@
 								<div
 									class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-foreground/20 bg-foreground/10"
 								>
-									<span class="text-2xl">🥈</span>
+									<span class="text-2xl"
+										><Icons name="medal" size={24} class="text-muted-foreground" /><span
+											class="sr-only">Second place</span
+										></span
+									>
 								</div>
 								<div
 									class="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-md border-2 border-background bg-foreground"
 								>
-									<span class="text-[8px] font-black text-black">2</span>
+									<span class="text-xs font-semibold text-black">2</span>
 								</div>
 							</div>
 							<div class="min-w-0 font-display">
 								<p
-									class="mb-1 text-[9px] leading-none font-black tracking-wider text-foreground/45 uppercase"
+									class="mb-1 text-xs leading-normal font-semibold tracking-normal text-muted-foreground"
 								>
 									RUNNER UP
 								</p>
 								<h4
 									class={cn(
-										'truncate text-base font-black tracking-normal text-foreground/90',
+										'truncate text-base font-semibold tracking-normal text-foreground/90',
 										!silver && 'text-foreground/10'
 									)}
 								>
@@ -167,25 +176,29 @@
 						<div class="flex items-center gap-6" in:fade={{ delay: 300 }}>
 							<div class="relative">
 								<div
-									class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[#FF9500]/25 bg-[#FF9500]/10"
+									class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-border bg-peach"
 								>
-									<span class="text-2xl">🥉</span>
+									<span class="text-2xl"
+										><Icons name="medal" size={24} class="text-accent-ink" /><span class="sr-only"
+											>Third place</span
+										></span
+									>
 								</div>
 								<div
-									class="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-md border-2 border-background bg-[#FF9500]"
+									class="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-md border-2 border-background bg-peach"
 								>
-									<span class="text-[8px] font-black text-black">3</span>
+									<span class="text-xs font-semibold text-black">3</span>
 								</div>
 							</div>
 							<div class="min-w-0 font-display">
 								<p
-									class="mb-1 text-[9px] leading-none font-black tracking-wider text-[#FF9500]/70 uppercase"
+									class="mb-1 text-xs leading-normal font-semibold tracking-normal text-warning-ink/70"
 								>
 									THIRD PLACE
 								</p>
 								<h4
 									class={cn(
-										'truncate text-base font-black tracking-normal text-foreground/80',
+										'truncate text-base font-semibold tracking-normal text-foreground/80',
 										!playoffPlacements.third && 'text-foreground/10'
 									)}
 								>
@@ -201,15 +214,15 @@
 							<div
 								class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-border bg-foreground/5"
 							>
-								<span class="text-xs font-black text-foreground/20">4</span>
+								<span class="text-xs font-semibold text-muted-foreground">4</span>
 							</div>
 							<div class="min-w-0 font-display">
 								<p
-									class="mb-1 text-[9px] leading-none font-black tracking-wider text-foreground/25 uppercase"
+									class="mb-1 text-xs leading-normal font-semibold tracking-normal text-muted-foreground"
 								>
 									FOURTH PLACE
 								</p>
-								<h4 class="truncate text-sm font-black tracking-normal text-foreground/60">
+								<h4 class="truncate text-sm font-semibold tracking-normal text-foreground/60">
 									{playoffPlacements.fourth
 										? playoffPlacements.fourth.map((p: any) => p.name).join(' / ')
 										: 'TBD'}

@@ -1,3 +1,4 @@
+import { createId } from '$lib/shared/utils';
 import { tournament } from '$lib/stores/tournament.svelte';
 import { showToast } from '$lib/shared/utils';
 import { showConfirmModal, showAlertModal, showCountdown } from '../../core/modals';
@@ -61,6 +62,8 @@ export async function generateSchedule(): Promise<any> {
 
 	// Pre-generation setup
 	tournament.snapshot();
+	tournament.updateField('tournamentId', createId());
+	tournament.updateField('completedAt', null);
 	tournament.updateField('currentRound', 1);
 	tournament.updateField(
 		'leaderboard',
@@ -115,7 +118,7 @@ export async function generateSchedule(): Promise<any> {
 		const winnersCourt = generateWinnersCourt(wcPlayers, {
 			poolCount: 1,
 			courtsPerPool: { A: Math.floor(state.players.length / 4) },
-			twist: true
+			twist: state.winnersCourt?.twist ?? true
 		});
 		tournament.updateField('winnersCourt', winnersCourt);
 		generatedSchedule = [];

@@ -25,11 +25,11 @@
 	}
 
 	const modeColors: Record<string, string> = {
-		americano: 'text-[#42A5F5] bg-[#42A5F5]/10 border-[#42A5F5]/20',
-		mexicano: 'text-[#34C759] bg-[#34C759]/10 border-[#34C759]/20',
-		division: 'text-[#FF9500] bg-[#FF9500]/10 border-[#FF9500]/20',
-		bracket: 'text-[#AF52DE] bg-[#AF52DE]/10 border-[#AF52DE]/20',
-		'winners-court': 'text-[#FFD700] bg-[#FFD700]/10 border-[#FFD700]/20'
+		americano: 'text-foreground bg-lavender border-border',
+		mexicano: 'text-success bg-mint/10 border-success/20',
+		division: 'text-warning-ink bg-peach border-border',
+		bracket: 'text-foreground bg-lavender border-border',
+		'winners-court': 'text-warning-ink bg-warning border-border'
 	};
 
 	const activeModeStyle = $derived(modeColors[format] || modeColors.americano);
@@ -40,7 +40,7 @@
 		<div class="relative">
 			<span
 				class={cn(
-					'relative z-10 inline-block rounded-lg border px-2.5 py-1 text-[8px] font-black tracking-wider uppercase transition-all duration-300',
+					'relative z-10 inline-block rounded-lg border px-2.5 py-1 text-xs font-semibold tracking-normal  transition-all duration-300',
 					activeModeStyle
 				)}
 			>
@@ -60,8 +60,8 @@
 				type="text"
 				enterkeyhint="done"
 				aria-label="Tournament name"
-				placeholder="TOURNAMENT NAME"
-				class="w-full truncate border-none bg-transparent py-1 text-left font-display text-xl leading-[1] font-black tracking-normal text-foreground placeholder:text-muted-foreground/30 focus:ring-0 focus:outline-none md:text-2xl"
+				placeholder="Tournament name"
+				class="control-inline w-full truncate border-none bg-transparent py-1 text-left font-display text-xl leading-[1] font-semibold tracking-normal text-foreground placeholder:text-muted-foreground focus:ring-0 focus:outline-none md:text-2xl"
 				bind:value={localName}
 				onblur={() => handleBlur('name', localName)}
 				onkeydown={handleKeyDown}
@@ -74,8 +74,8 @@
 				type="text"
 				enterkeyhint="done"
 				aria-label="Tournament notes"
-				placeholder="ADD TOURNAMENT NOTES OR RULES..."
-				class="flex-1 border-none bg-transparent text-left text-xs font-semibold tracking-wider text-muted-foreground transition-colors placeholder:text-muted-foreground/30 hover:text-foreground/80 focus:ring-0 focus:outline-none"
+				placeholder="Add tournament notes or rules…"
+				class="control-inline flex-1 border-none bg-transparent text-left text-xs font-semibold tracking-normal text-muted-foreground transition-colors placeholder:text-muted-foreground hover:text-foreground/80 focus:ring-0 focus:outline-none"
 				bind:value={localNotes}
 				onblur={() => handleBlur('notes', localNotes)}
 				onkeydown={handleKeyDown}

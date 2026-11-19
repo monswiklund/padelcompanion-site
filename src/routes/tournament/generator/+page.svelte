@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
 	import TournamentIdentity from '$lib/components/tournament/TournamentIdentity.svelte';
 	import HistorySection from '$lib/components/tournament/HistorySection.svelte';
@@ -169,6 +171,13 @@
 			}
 		}
 		tournament.initForFormat(activeFormat);
+		const requested = page.url.searchParams.get('format');
+		if (requested === 'americano' || requested === 'mexicano') {
+			if (!tournament.state.isLocked) handleConfigChange('format', requested);
+			const url = new URL(page.url);
+			url.searchParams.delete('format');
+			replaceState(url, page.state);
+		}
 		if (!tournament.state.tournamentName || isAutoSetupName(tournament.state.tournamentName)) {
 			tournament.updateField('tournamentName', getSetupTitle(tournament.state.format));
 		}
@@ -193,159 +202,174 @@
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
 </svelte:head>
 
-<div class="noise relative min-h-dvh overflow-x-clip bg-background pb-12 font-sans text-foreground">
+<div class="relative min-h-[70dvh] bg-background pb-12 font-sans text-foreground">
 	<TournamentNav />
 
-	<div class="relative z-10 container mx-auto max-w-[1280px] px-3 pt-2 sm:px-4 2xl:max-w-[1380px]">
+	<div class="page-shell page-content relative z-10">
 		{#if isLocked}
-			<!-- Running active tournament state -->
 			<div transition:fade={{ duration: 180 }}>
 				<TournamentActiveView />
 			</div>
 		{:else}
-			<!-- Setup Mode: beautiful unified tabbed card matching mockup design -->
-			<div transition:fade={{ duration: 250 }} class="mx-auto max-w-2xl space-y-4 pt-6">
-				<!-- Header section / Title -->
-				<div class="mb-6 text-center">
-					<span
-						class="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#007AFF]/20 bg-[#007AFF]/5 px-3 py-1 text-[10px] font-black tracking-wider text-[#007AFF] uppercase"
-					>
-						<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[#007AFF]"></span>
-						Tournament Setup
-					</span>
-					<h1 class="font-display text-3xl font-black tracking-tight text-white uppercase">
-						{displayedTournamentName}
-					</h1>
-					{#if tsState.tournamentNotes}
-						<p class="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-							{tsState.tournamentNotes}
-						</p>
-					{/if}
-				</div>
-
-				<GlassCard
-					variant="premium"
-					padding="none"
-					class="relative w-full overflow-hidden border border-white/10 shadow-2xl"
+			<div transition:fade={{ duration: 220 }} class="mx-auto max-w-4xl">
+				<header
+					class="mb-8 grid gap-6 border-b border-border pb-7 lg:grid-cols-[1fr_auto] lg:items-end"
 				>
-					<!-- Background accent glow -->
-					<div
-						class="pointer-events-none absolute -top-20 -right-20 -z-10 h-64 w-64 rounded-full bg-[#007AFF]/5 blur-[80px]"
-					></div>
-
-					<!-- Tabs Header -->
-					<div class="flex border-b border-white/5 bg-white/[0.01]">
-						<button
-							type="button"
-							onclick={() => (activeStep = 1)}
-							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-black tracking-wider uppercase transition-all select-none
-								{activeStep === 1
-								? 'border-[#007AFF] bg-white/[0.02] text-[#007AFF]'
-								: 'border-transparent text-[#a7b0b8] hover:text-[#f5f7f8]'}"
-						>
-							<span class="mr-1.5 opacity-50">1.</span>
-							Settings
-						</button>
-						<button
-							type="button"
-							onclick={() => (activeStep = 2)}
-							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-black tracking-wider uppercase transition-all select-none
-								{activeStep === 2
-								? 'border-[#007AFF] bg-white/[0.02] text-[#007AFF]'
-								: 'border-transparent text-[#a7b0b8] hover:text-[#f5f7f8]'}"
-						>
-							<span class="mr-1.5 opacity-50">2.</span>
-							Players
-						</button>
-						<button
-							type="button"
-							disabled
-							class="flex-1 cursor-not-allowed border-b-2 border-transparent py-4 text-center text-xs font-black tracking-wider text-[#a7b0b8]/30 uppercase transition-all select-none"
-						>
-							<span class="mr-1.5 opacity-30">3.</span>
-							Match Schedule
-						</button>
+					<div>
+						<h1 class="section-heading">{displayedTournamentName}</h1>
+						{#if tsState.tournamentNotes}
+							<p class="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+								{tsState.tournamentNotes}
+							</p>
+						{:else}
+							<p class="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+								Set the format, add the {isTeam ? 'teams' : 'players'}, then start the first round
+								on court.
+							</p>
+						{/if}
 					</div>
+					<div class="grid grid-cols-3 overflow-hidden rounded-xl border border-border bg-muted/40">
+						<div class="border-r border-border p-3 sm:min-w-24">
+							<span class="data-label block text-muted-foreground">Players</span>
+							<strong class="data-value mt-1 block text-xl">{playerCount}</strong>
+						</div>
+						<div class="border-r border-border p-3 sm:min-w-24">
+							<span class="data-label block text-muted-foreground">Courts</span>
+							<strong class="data-value mt-1 block text-xl">{tsState.courts}</strong>
+						</div>
+						<div class="p-3 sm:min-w-24">
+							<span class="data-label block text-muted-foreground">Status</span>
+							<strong
+								class="data-value mt-1 block text-sm {isReadyToGenerate
+									? 'text-success'
+									: 'text-warning-ink'}"
+							>
+								{isReadyToGenerate ? 'Ready' : 'Add players'}
+							</strong>
+						</div>
+					</div>
+				</header>
 
-					<!-- Tab Content area -->
-					<div class="flex min-h-[380px] flex-col justify-between gap-8 p-6 md:p-8">
-						{#if activeStep === 1}
-							<div in:fade={{ duration: 180 }}>
-								<TournamentConfig
-									config={{
-										format: tsState.format as any,
-										courts: tsState.courts,
-										scoringMode: tsState.scoringMode,
-										pointsPerMatch: tsState.pointsPerMatch,
-										maxRepeats: tsState.maxRepeats,
-										pairingStrategy: tsState.pairingStrategy,
-										courtFormat: tsState.courtFormat,
-										customCourtNames: tsState.customCourtNames,
-										strictStrategy: tsState.strictStrategy ?? false,
-										allowCourtChange: tsState.allowCourtChange ?? true
-									}}
-									{playerCount}
-									onChange={handleConfigChange}
-								/>
-							</div>
-						{:else if activeStep === 2}
-							<div in:fade={{ duration: 180 }} class="space-y-6">
-								<PlayerList
-									items={tsState.players}
-									onAdd={handleAddPlayer}
-									onRemove={handleRemovePlayer}
-									onClear={handleClearPlayers}
-									onImport={handleImportPlayers}
-									onReorder={handleReorderPlayers}
-									title={isTeam ? 'Teams' : 'Players'}
-									singularTitle={isTeam ? 'Team' : 'Player'}
-								/>
+				<div>
+					<GlassCard
+						variant="premium"
+						padding="none"
+						class="relative w-full overflow-hidden border-border "
+					>
+						<div class="grid grid-cols-3 border-b border-border p-2" aria-label="Setup steps">
+							<button
+								type="button"
+								onclick={() => (activeStep = 1)}
+								aria-pressed={activeStep === 1}
+								class="min-h-12 px-2 text-sm font-semibold {activeStep === 1
+									? 'bg-lavender text-foreground'
+									: 'text-muted-foreground hover:bg-muted'}">1. Settings</button
+							>
+							<button
+								type="button"
+								onclick={() => (activeStep = 2)}
+								aria-pressed={activeStep === 2}
+								class="min-h-12 px-2 text-sm font-semibold {activeStep === 2
+									? 'bg-lavender text-foreground'
+									: 'text-muted-foreground hover:bg-muted'}"
+								>2. {isTeam ? 'Teams' : 'Players'}</button
+							>
+							<span
+								class="flex min-h-12 items-center justify-center px-2 text-sm text-muted-foreground"
+								>3. Schedule</span
+							>
+						</div>
 
-								<!-- Preferred partners config for Mexicano -->
-								{#if tsState.format === 'mexicano'}
-									<div class="border-t border-white/5 pt-6">
-										<PreferredPartners
-											pairs={tsState.preferredPartners}
-											players={tsState.players}
-											onAddPair={handleAddPair}
-											onRemovePair={handleRemovePair}
-										/>
+						<div class="flex min-h-[24rem] flex-col justify-between gap-8 p-5 sm:p-8">
+							{#if activeStep === 1}
+								<div in:fade={{ duration: 160 }}>
+									<TournamentConfig
+										config={{
+											format: tsState.format as any,
+											courts: tsState.courts,
+											scoringMode: tsState.scoringMode,
+											pointsPerMatch: tsState.pointsPerMatch,
+											maxRepeats: tsState.maxRepeats,
+											pairingStrategy: tsState.pairingStrategy,
+											courtFormat: tsState.courtFormat,
+											customCourtNames: tsState.customCourtNames,
+											strictStrategy: tsState.strictStrategy ?? false,
+											allowCourtChange: tsState.allowCourtChange ?? true
+										}}
+										{playerCount}
+										onChange={handleConfigChange}
+									/>
+								</div>
+							{:else if activeStep === 2}
+								<div in:fade={{ duration: 160 }} class="space-y-6">
+									<PlayerList
+										items={tsState.players}
+										onAdd={handleAddPlayer}
+										onRemove={handleRemovePlayer}
+										onClear={handleClearPlayers}
+										onImport={handleImportPlayers}
+										onReorder={handleReorderPlayers}
+										title={isTeam ? 'Teams' : 'Players'}
+										singularTitle={isTeam ? 'Team' : 'Player'}
+									/>
+
+									{#if tsState.format === 'mexicano'}
+										<div class="border-t border-border pt-6">
+											<PreferredPartners
+												pairs={tsState.preferredPartners}
+												players={tsState.players}
+												onAddPair={handleAddPair}
+												onRemovePair={handleRemovePair}
+											/>
+										</div>
+									{/if}
+								</div>
+							{/if}
+
+							<div class="mt-4 border-t border-border pt-5">
+								<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+									<span class="data-label text-muted-foreground">Your schedule</span>
+									{#if !isReadyToGenerate}
+										<span class="data-label text-warning-ink">
+											Add {Math.max(0, minPlayers - playerCount)} more {isTeam
+												? 'teams'
+												: 'players'}
+										</span>
+									{:else}
+										<span class="data-label text-success">Lineup complete</span>
+									{/if}
+								</div>
+								<Button
+									variant={isReadyToGenerate ? 'shiny' : 'secondary'}
+									size="lg"
+									onclick={handleGenerate}
+									disabled={!isReadyToGenerate}
+									fullWidth
+									class="justify-between px-5"
+								>
+									Generate Match Schedule <span aria-hidden="true"
+										><Icons name="arrow-right" size={16} /></span
+									>
+								</Button>
+
+								{#if !isReadyToGenerate}
+									<div
+										in:fade
+										class="mt-3 flex items-start gap-2 border border-warning/50 bg-warning/10 p-3"
+									>
+										<Icons name="warning" class="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" />
+										<p class="text-xs font-bold text-foreground">
+											At least {minPlayers}
+											{isTeam ? 'teams' : 'players'} are required. Current count: {playerCount}.
+										</p>
 									</div>
 								{/if}
 							</div>
-						{/if}
-
-						<!-- Large Action button at the bottom of the card content -->
-						<div class="mt-4 w-full space-y-3">
-							<Button
-								variant={isReadyToGenerate ? 'shiny' : 'accent'}
-								size="lg"
-								onclick={handleGenerate}
-								disabled={!isReadyToGenerate}
-								fullWidth
-								class="bg-[#007AFF] py-3.5 text-xs font-black tracking-wider text-[#020607] uppercase shadow-[0_4px_25px_rgba(0,122,255,0.15)] hover:bg-[#007AFF] disabled:cursor-not-allowed disabled:opacity-50"
-							>
-								Generate Match Schedule
-							</Button>
-
-							{#if !isReadyToGenerate}
-								<div
-									in:fade
-									class="flex items-center justify-center gap-2 rounded-xl border border-warning/20 bg-warning/5 px-3 py-2"
-								>
-									<Icons name="warning" class="h-3.5 w-3.5 shrink-0 text-warning" />
-									<p class="text-[11px] font-black tracking-wider text-warning uppercase">
-										Need at least {minPlayers}
-										{isTeam ? 'teams' : 'players'} (current: {playerCount})
-									</p>
-								</div>
-							{/if}
 						</div>
-					</div>
-				</GlassCard>
+					</GlassCard>
+				</div>
 
-				<!-- History log outside setup card -->
-				<div class="mx-auto w-full max-w-4xl pt-16">
+				<div class="w-full pt-12">
 					<HistorySection />
 				</div>
 			</div>

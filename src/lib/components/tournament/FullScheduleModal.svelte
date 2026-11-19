@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import { fade, scale } from 'svelte/transition';
 	import { Dialog } from 'bits-ui';
 	import { tournament } from '$lib/stores/tournament.svelte';
@@ -102,18 +103,19 @@
 							<div class="flex shrink-0 items-center justify-between border-b border-border p-6">
 								<div class="space-y-1">
 									<Dialog.Title
-										class="m-0 font-display text-2xl font-black tracking-normal text-foreground"
+										class="m-0 font-display text-2xl font-semibold tracking-normal text-foreground"
 									>
 										Tournament schedule
 									</Dialog.Title>
-									<p class="text-[10px] font-black tracking-wider text-accent uppercase">
+									<p class="text-xs font-semibold tracking-normal text-accent-ink">
 										Full event timeline
 									</p>
 								</div>
 								<Dialog.Close
-									class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-foreground/40 transition-all hover:bg-foreground/10 hover:text-foreground"
+									aria-label="Close schedule"
+									class="control-button control-ghost control-icon flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 								>
-									<span class="text-lg">✕</span>
+									<span class="text-lg"><Icons name="x" size={16} /></span>
 								</Dialog.Close>
 							</div>
 
@@ -146,17 +148,15 @@
 											<div class="flex items-center gap-6">
 												<span
 													class={cn(
-														'font-display text-xl font-black tracking-normal',
-														isCurrent ? 'text-accent' : 'text-foreground'
+														'font-display text-xl font-semibold tracking-normal',
+														isCurrent ? 'text-accent-ink' : 'text-foreground'
 													)}
 												>
 													{round.name || `Round ${round.number}`}
 												</span>
 												<div class="flex items-center gap-2">
 													<span class="h-1.5 w-1.5 rounded-full bg-foreground/20"></span>
-													<span
-														class="text-[10px] font-black tracking-wider text-foreground/45 uppercase"
-													>
+													<span class="text-xs font-semibold tracking-normal text-muted-foreground">
 														{isPlayed && activeRound?.durationSeconds
 															? `${Math.round(activeRound.durationSeconds / 60)} MIN`
 															: `EST: ${formatEstimatedRoundStart(ts, rIdx)}`}
@@ -170,20 +170,19 @@
 														class="flex items-center gap-2 rounded-lg border border-accent/20 bg-accent/10 px-3 py-1.5"
 													>
 														<div class="h-1.5 w-1.5 rounded-full bg-accent"></div>
-														<span
-															class="text-[10px] font-black tracking-wider text-accent uppercase"
-															>LIVE NOW</span
+														<span class="text-xs font-semibold tracking-normal text-accent-ink"
+															>In progress</span
 														>
 													</div>
 												{:else if isPlayed}
 													<span
-														class="rounded-lg border border-success/10 bg-success/10 px-3 py-1.5 text-[10px] font-black tracking-wider text-success uppercase"
+														class="rounded-lg border border-success/10 bg-success/10 px-3 py-1.5 text-xs font-semibold tracking-normal text-success"
 													>
 														COMPLETED
 													</span>
 												{:else}
 													<span
-														class="rounded-lg border border-border bg-foreground/5 px-3 py-1.5 text-[10px] font-black tracking-wider text-foreground/25 uppercase"
+														class="rounded-lg border border-border bg-foreground/5 px-3 py-1.5 text-xs font-semibold tracking-normal text-muted-foreground"
 													>
 														UPCOMING
 													</span>
@@ -204,14 +203,14 @@
 												>
 													<div class="mb-4 flex items-center justify-between">
 														<span
-															class="text-[9px] font-black tracking-wider text-foreground/25 uppercase transition-colors group-hover:text-foreground/45"
+															class="text-xs font-semibold tracking-normal text-muted-foreground transition-colors group-hover:text-muted-foreground"
 														>
 															{getCourtName(match.court, matchDivision)}
 														</span>
 														{#if ts.format === 'division'}
 															<span
 																class={cn(
-																	'rounded-md border px-2 py-0.5 text-[8px] font-black tracking-wider uppercase',
+																	'rounded-md border px-2 py-0.5 text-xs font-semibold tracking-normal ',
 																	getDivisionStyles(matchDivision)
 																)}
 															>
@@ -223,7 +222,7 @@
 													<div class="flex items-center justify-between gap-4 font-display">
 														<div class="min-w-0 flex-1 text-center">
 															<span
-																class="block truncate text-[11px] font-bold tracking-normal text-foreground"
+																class="block truncate text-xs font-bold tracking-normal text-foreground"
 															>
 																{match.team1.map((p) => p.name).join(' / ')}
 															</span>
@@ -236,29 +235,29 @@
 																>
 																	<span
 																		class={cn(
-																			'text-xs font-black tabular-nums',
+																			'text-xs font-semibold tabular-nums',
 																			playedMatch.score1! > playedMatch.score2!
 																				? 'text-success'
 																				: playedMatch.score1! < playedMatch.score2!
-																					? 'text-[#FF3B30]'
-																					: 'text-foreground/40'
+																					? 'text-destructive'
+																					: 'text-muted-foreground'
 																		)}>{playedMatch.score1}</span
 																	>
-																	<span class="text-[10px] font-black text-foreground/20">-</span>
+																	<span class="text-xs font-semibold text-muted-foreground">-</span>
 																	<span
 																		class={cn(
-																			'text-xs font-black tabular-nums',
+																			'text-xs font-semibold tabular-nums',
 																			playedMatch.score2! > playedMatch.score1!
 																				? 'text-success'
 																				: playedMatch.score2! < playedMatch.score1!
-																					? 'text-[#FF3B30]'
-																					: 'text-foreground/40'
+																					? 'text-destructive'
+																					: 'text-muted-foreground'
 																		)}>{playedMatch.score2}</span
 																	>
 																</div>
 															{:else}
 																<span
-																	class="text-[10px] font-black tracking-wider text-foreground/20 uppercase"
+																	class="text-xs font-semibold tracking-normal text-muted-foreground"
 																	>VS</span
 																>
 															{/if}
@@ -266,7 +265,7 @@
 
 														<div class="min-w-0 flex-1 text-center">
 															<span
-																class="block truncate text-[11px] font-bold tracking-normal text-foreground/45 transition-colors group-hover:text-foreground/65"
+																class="block truncate text-xs font-bold tracking-normal text-muted-foreground transition-colors group-hover:text-foreground/65"
 															>
 																{match.team2.map((p) => p.name).join(' / ')}
 															</span>
@@ -285,7 +284,7 @@
 							>
 								<Dialog.Close>
 									<button
-										class="text-[10px] font-black tracking-wider text-foreground/35 uppercase transition-colors hover:text-foreground"
+										class="text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
 									>
 										CLOSE SCHEDULE
 									</button>

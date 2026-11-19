@@ -128,17 +128,28 @@ export function generateBracket(teams: BracketTeam[]): Bracket {
 export function updateBracketResult(
 	bracket: Bracket,
 	matchId: number,
-	score1: number,
-	score2: number
+	score1: number | null,
+	score2: number | null
 ): Bracket {
 	const matches = bracket.matches.map((match) => ({ ...match }));
 	const match = matches.find((m) => m.id === matchId);
-	if (!match) return bracket;
+	if (
+		!match ||
+		!match.team1Id ||
+		!match.team2Id ||
+		[score1, score2].some((score) => score != null && (!Number.isInteger(score) || score < 0))
+	)
+		return bracket;
 
 	match.score1 = score1;
 	match.score2 = score2;
-	match.completed = score1 !== score2;
-	match.winnerId = score1 > score2 ? match.team1Id : score2 > score1 ? match.team2Id : null;
+	match.completed = score1 != null && score2 != null && score1 !== score2;
+	match.winnerId =
+		match.completed && score1 != null && score2 != null
+			? score1 > score2
+				? match.team1Id
+				: match.team2Id
+			: null;
 
 	clearDownstream(matches, match.id);
 

@@ -20,10 +20,11 @@
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
 </svelte:head>
 
-<main class="min-h-dvh py-24">
-	<div class="mx-auto max-w-3xl px-6">
-		<article class="prose prose-invert animate-fade-in-up">
-			<h1 class="mb-2 font-display text-4xl font-black text-foreground md:text-5xl">
+<div class="min-h-dvh py-16 lg:py-24">
+	<div class="mx-auto max-w-4xl px-5 sm:px-8">
+		<article class="prose broadcast-panel animate-fade-in-up p-6 sm:p-10 lg:p-14">
+			<span class="production-label mb-5 text-accent-ink">Legal transmission / privacy</span>
+			<h1 class="mb-2 font-display text-4xl font-semibold text-foreground md:text-5xl">
 				Privacy Policy
 			</h1>
 			<p class="mb-12 text-muted-foreground">Last updated: November 27, 2025</p>
@@ -136,7 +137,7 @@
 				<p>
 					<a
 						href="mailto:wiklund.labs@gmail.com"
-						class="inline-flex min-h-[44px] items-center font-semibold text-accent transition-colors hover:text-accent-light"
+						class="inline-flex min-h-[44px] items-center font-semibold text-accent-ink transition-colors hover:text-accent-light"
 					>
 						wiklund.labs@gmail.com
 					</a>
@@ -144,4 +145,4 @@
 			</section>
 		</article>
 	</div>
-</main>
+</div>

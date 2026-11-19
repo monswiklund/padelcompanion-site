@@ -59,18 +59,18 @@
 
 	function getDivisionColorClass(name: string) {
 		const norm = (name || '').trim().toUpperCase();
-		if (norm.startsWith('A')) return 'bg-[#FF3B30]/10 border-[#FF3B30]/30 text-[#FF3B30]';
-		if (norm.startsWith('B')) return 'bg-[#42A5F5]/10 border-[#42A5F5]/30 text-[#42A5F5]';
-		if (norm.startsWith('C')) return 'bg-[#34C759]/10 border-[#34C759]/30 text-[#34C759]';
-		if (norm.startsWith('D')) return 'bg-[#FFD700]/10 border-[#FFD700]/30 text-[#FFD700]';
-		if (norm.startsWith('E')) return 'bg-[#AF52DE]/10 border-[#AF52DE]/30 text-[#AF52DE]';
+		if (norm.startsWith('A')) return 'bg-peach border-border text-destructive';
+		if (norm.startsWith('B')) return 'bg-lavender border-border text-foreground';
+		if (norm.startsWith('C')) return 'bg-mint/10 border-success/30 text-success';
+		if (norm.startsWith('D')) return 'bg-warning border-border text-warning-ink';
+		if (norm.startsWith('E')) return 'bg-lavender border-border text-foreground';
 
 		const colors = [
-			'bg-[#FF3B30]/10 border-[#FF3B30]/30 text-[#FF3B30]',
-			'bg-[#42A5F5]/10 border-[#42A5F5]/30 text-[#42A5F5]',
-			'bg-[#34C759]/10 border-[#34C759]/30 text-[#34C759]',
-			'bg-[#FFD700]/10 border-[#FFD700]/30 text-[#FFD700]',
-			'bg-[#AF52DE]/10 border-[#AF52DE]/30 text-[#AF52DE]'
+			'bg-peach border-border text-destructive',
+			'bg-lavender border-border text-foreground',
+			'bg-mint/10 border-success/30 text-success',
+			'bg-warning border-border text-warning-ink',
+			'bg-lavender border-border text-foreground'
 		];
 		const code = norm.charCodeAt(0) || 65;
 		return colors[code % colors.length];
@@ -78,12 +78,12 @@
 
 	function getDivisionTextColorClass(name: string) {
 		const norm = (name || '').trim().toUpperCase();
-		if (norm.startsWith('A')) return 'text-[#FF3B30]';
-		if (norm.startsWith('B')) return 'text-[#42A5F5]';
-		if (norm.startsWith('C')) return 'text-[#34C759]';
-		if (norm.startsWith('D')) return 'text-[#FFD700]';
-		if (norm.startsWith('E')) return 'text-[#AF52DE]';
-		return 'text-[#007AFF]';
+		if (norm.startsWith('A')) return 'text-destructive';
+		if (norm.startsWith('B')) return 'text-foreground';
+		if (norm.startsWith('C')) return 'text-success';
+		if (norm.startsWith('D')) return 'text-warning-ink';
+		if (norm.startsWith('E')) return 'text-foreground';
+		return 'text-accent-ink';
 	}
 
 	function getDefaultDivision() {
@@ -200,27 +200,20 @@
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
 </svelte:head>
 
-<div class="noise relative min-h-dvh overflow-x-clip bg-background pb-12 font-sans text-foreground">
+<div class="relative min-h-[70dvh] bg-background pb-12 font-sans text-foreground">
 	<TournamentNav />
 
-	<div class="relative z-10 container mx-auto max-w-[1280px] px-3 pt-2 sm:px-4 2xl:max-w-[1380px]">
+	<div class="page-shell page-content relative z-10">
 		{#if isLocked}
 			<div transition:fade={{ duration: 180 }}>
 				<TournamentActiveView />
 			</div>
 		{:else}
-			<!-- Setup Mode: beautiful unified tabbed card matching mockup design -->
-			<div transition:fade={{ duration: 250 }} class="mx-auto max-w-2xl space-y-4 pt-6">
-				<!-- Header section -->
-				<div class="mb-6 text-center">
-					<span
-						class="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#007AFF]/20 bg-[#007AFF]/5 px-3 py-1 text-[10px] font-black tracking-wider text-[#007AFF] uppercase"
-					>
-						<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[#007AFF]"></span>
-						Tournament Setup
-					</span>
-					<h1 class="font-display text-3xl font-black tracking-tight text-white uppercase">
-						{tsState.tournamentName || 'DIVISION SETUP'}
+			<div transition:fade={{ duration: 220 }} class="mx-auto max-w-4xl space-y-4">
+				<div class="mb-7 border-b border-border pb-6">
+					<span class="status-chip mb-4 border-success bg-mint text-success">Tournament setup</span>
+					<h1 class="section-heading">
+						{tsState.tournamentName || 'Division setup'}
 					</h1>
 					{#if tsState.tournamentNotes}
 						<p class="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
@@ -229,36 +222,29 @@
 					{/if}
 				</div>
 
-				<GlassCard
-					variant="premium"
-					padding="none"
-					class="relative w-full overflow-hidden border border-white/10 shadow-2xl"
-				>
-					<!-- Background accent glow -->
-					<div
-						class="pointer-events-none absolute -top-20 -right-20 -z-10 h-64 w-64 rounded-full bg-[#007AFF]/5 blur-[80px]"
-					></div>
-
+				<GlassCard variant="premium" padding="none" class="relative w-full overflow-hidden border ">
 					<!-- Tabs Header -->
-					<div class="flex border-b border-white/5 bg-white/[0.01]">
+					<div aria-label="Setup steps" class="flex border-b border-border bg-card p-2">
 						<button
 							type="button"
+							aria-pressed={activeStep === 1}
 							onclick={() => (activeStep = 1)}
-							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-black tracking-wider uppercase transition-all select-none
+							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-semibold tracking-normal transition-all select-none
 								{activeStep === 1
-								? 'border-[#007AFF] bg-white/[0.02] text-[#007AFF]'
-								: 'border-transparent text-[#a7b0b8] hover:text-[#f5f7f8]'}"
+								? 'border-accent bg-warning/10 text-accent-ink'
+								: 'border-transparent text-muted-foreground hover:text-foreground'}"
 						>
 							<span class="mr-1.5 opacity-50">1.</span>
 							Settings
 						</button>
 						<button
 							type="button"
+							aria-pressed={activeStep === 2}
 							onclick={() => (activeStep = 2)}
-							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-black tracking-wider uppercase transition-all select-none
+							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-semibold tracking-normal transition-all select-none
 								{activeStep === 2
-								? 'border-[#007AFF] bg-white/[0.02] text-[#007AFF]'
-								: 'border-transparent text-[#a7b0b8] hover:text-[#f5f7f8]'}"
+								? 'border-accent bg-warning/10 text-accent-ink'
+								: 'border-transparent text-muted-foreground hover:text-foreground'}"
 						>
 							<span class="mr-1.5 opacity-50">2.</span>
 							Players
@@ -266,7 +252,7 @@
 						<button
 							type="button"
 							disabled
-							class="flex-1 cursor-not-allowed border-b-2 border-transparent py-4 text-center text-xs font-black tracking-wider text-[#a7b0b8]/30 uppercase transition-all select-none"
+							class="flex-1 cursor-not-allowed border-b-2 border-transparent py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground transition-all select-none"
 						>
 							<span class="mr-1.5 opacity-30">3.</span>
 							Match Schedule
@@ -281,19 +267,19 @@
 								<div class="flex flex-col gap-2">
 									<label
 										for="t-name"
-										class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+										class="text-xs font-semibold tracking-normal text-muted-foreground"
 										>Tournament Name</label
 									>
 									<input
 										type="text"
 										id="t-name"
-										value={tsState.tournamentName || 'Division League'}
+										value={tsState.tournamentName || ''}
 										oninput={(e) =>
 											tournament.updateField(
 												'tournamentName',
 												(e.target as HTMLInputElement).value
 											)}
-										class="min-h-[48px] w-full rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-base text-[#f5f7f8] transition-colors placeholder:text-white/20 focus:border-[#007AFF] focus:outline-none"
+										class="control-field min-h-[48px] w-full border border-border bg-background px-4 py-3 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
 										placeholder="Enter tournament name..."
 									/>
 								</div>
@@ -301,27 +287,26 @@
 								<!-- Divisions list -->
 								<div class="space-y-3">
 									<div class="flex items-center justify-between">
-										<span
-											class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+										<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 											>Division List</span
 										>
 										<button
 											type="button"
 											onclick={handleAddDivision}
-											class="min-h-[44px] cursor-pointer rounded-lg border border-[#007AFF]/20 bg-[#007AFF]/5 px-3 text-[9px] font-black text-[#007AFF] uppercase transition-all hover:bg-[#007AFF]/10"
+											class="control-button control-primary min-h-[44px] cursor-pointer border border-accent/20 bg-accent/5 px-3 text-xs font-semibold text-accent-ink transition-all hover:bg-accent/10"
 										>
-											+ Add Division
+											<Icons name="plus" size={16} /> Add Division
 										</button>
 									</div>
 
 									<div class="grid gap-2.5">
 										{#each divisions as div (div.id)}
 											<div
-												class="flex flex-col gap-3 rounded-xl border border-white/5 bg-black/30 p-3 sm:flex-row sm:items-center sm:justify-between"
+												class="flex flex-col gap-3 rounded-card border border-border bg-muted/40 p-3 sm:flex-row sm:items-center sm:justify-between"
 											>
 												<div class="flex min-w-0 flex-1 items-center gap-3">
 													<div
-														class="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg border text-xs font-black {getDivisionColorClass(
+														class="flex h-[44px] w-[44px] shrink-0 items-center justify-center border text-xs font-semibold {getDivisionColorClass(
 															div.name
 														)}"
 													>
@@ -330,7 +315,8 @@
 													<input
 														type="text"
 														enterkeyhint="done"
-														class="min-h-[48px] flex-1 border-none bg-transparent py-1 text-base font-black text-white uppercase focus:ring-0 focus:outline-none"
+														aria-label={`Division ${div.order + 1} name`}
+														class="control-inline min-h-[48px] min-w-0 flex-1 border-none bg-transparent py-1 text-base font-semibold text-foreground focus:ring-0 focus:outline-none"
 														value={div.name}
 														oninput={(e) =>
 															updateDivision(
@@ -344,27 +330,29 @@
 												<div class="flex items-center gap-3">
 													<div class="flex flex-col items-end">
 														<span
-															class="mb-1 text-[7px] font-black tracking-wider text-muted-foreground uppercase"
+															class="mb-1 text-[7px] font-semibold tracking-normal text-muted-foreground"
 															>COURTS</span
 														>
 														<div
-														class="flex min-h-[48px] items-center overflow-hidden rounded-lg border border-white/10 bg-black/40"
+															class="flex min-h-[48px] items-center overflow-hidden rounded-card border border-border bg-background"
 														>
 															<button
 																type="button"
-																class="flex h-[48px] w-[44px] cursor-pointer items-center justify-center border-r border-white/5 text-[10px] font-black text-muted-foreground transition-all select-none hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+																class="flex h-[48px] w-[44px] cursor-pointer items-center justify-center border-r border-border text-xs font-semibold text-muted-foreground transition-all select-none hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
+																aria-label={`Decrease courts for division ${div.name}`}
 																disabled={div.courts <= 1}
 																onclick={() =>
 																	updateDivision(div.id, 'courts', Math.max(1, div.courts - 1))}
 															>
 																−
 															</button>
-															<span class="w-8 text-center text-[9px] font-black text-white"
+															<span class="w-8 text-center text-xs font-semibold text-foreground"
 																>{div.courts}</span
 															>
 															<button
 																type="button"
-																class="flex h-[48px] w-[44px] cursor-pointer items-center justify-center border-l border-white/5 text-[10px] font-black text-muted-foreground transition-all select-none hover:bg-white/5 hover:text-white"
+																class="flex h-[48px] w-[44px] cursor-pointer items-center justify-center border-l border-border text-xs font-semibold text-muted-foreground transition-all select-none hover:bg-muted hover:text-foreground"
+																aria-label={`Increase courts for division ${div.name}`}
 																onclick={() => updateDivision(div.id, 'courts', div.courts + 1)}
 															>
 																+
@@ -373,7 +361,8 @@
 													</div>
 													<button
 														type="button"
-														class="flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-lg border border-white/5 bg-black/20 text-muted-foreground transition-all hover:border-[#FF3B30]/20 hover:bg-[#FF3B30]/10 hover:text-[#FF3B30]"
+														class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center border border-border bg-muted/30 text-muted-foreground transition-all hover:border-border hover:bg-peach hover:text-destructive"
+														aria-label={`Remove division ${div.name}`}
 														onclick={() => handleRemoveDivision(div.id)}
 													>
 														<Icons name="trash" class="h-3.5 w-3.5" />
@@ -387,7 +376,7 @@
 								<!-- Number of Players Slider -->
 								<div class="flex flex-col gap-2 pt-2">
 									<div
-										class="flex items-center justify-between text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+										class="flex items-center justify-between text-xs font-semibold tracking-normal text-muted-foreground"
 									>
 										<span>Number of Players</span>
 										<div class="flex items-center gap-1.5">
@@ -401,9 +390,9 @@
 													const clamped = Math.min(128, Math.max(4, val));
 													handleSliderChange(clamped);
 												}}
-												class="h-[48px] w-14 [appearance:textfield] rounded-lg border border-white/10 bg-black/40 py-0.5 text-center text-base font-black text-[#007AFF] focus:border-[#007AFF] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+												class="control-field h-[48px] w-14 [appearance:textfield] border border-border bg-background py-0.5 text-center text-base font-semibold text-accent-ink focus:border-accent focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 											/>
-											<span class="text-xs font-black text-[#007AFF]">Players</span>
+											<span class="text-xs font-semibold text-accent-ink">Players</span>
 										</div>
 									</div>
 									<input
@@ -416,16 +405,9 @@
 											const val = parseInt((e.target as HTMLInputElement).value);
 											handleSliderChange(val);
 										}}
-										class="h-[48px] w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[#007AFF]"
-										style="background: linear-gradient(to right, #007AFF 0%, #007AFF {Math.min(
-											100,
-											((playerCount - 4) / 60) * 100
-										)}%, rgba(255,255,255,0.1) {Math.min(
-											100,
-											((playerCount - 4) / 60) * 100
-										)}%, rgba(255,255,255,0.1) 100%)"
+										class="h-12 w-full cursor-pointer"
 									/>
-									<div class="flex justify-between text-[10px] font-bold text-white/40 uppercase">
+									<div class="flex justify-between text-xs font-bold text-muted-foreground">
 										<span>4</span>
 										<span>16</span>
 										<span>32</span>
@@ -434,9 +416,9 @@
 									</div>
 
 									<!-- Advanced Settings -->
-									<div class="mt-6 border-t border-white/5 pt-6">
+									<div class="mt-6 border-t border-border pt-6">
 										<h4
-											class="mb-4 text-left text-xs font-black tracking-wider text-muted-foreground uppercase"
+											class="mb-4 text-left text-xs font-semibold tracking-normal text-muted-foreground"
 										>
 											Advanced Settings
 										</h4>
@@ -444,8 +426,7 @@
 										<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 											<!-- Scoring Mode -->
 											<div class="flex flex-col gap-2">
-												<span
-													class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+												<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 													>Scoring Mode</span
 												>
 												<div class="relative">
@@ -456,25 +437,23 @@
 																'scoringMode',
 																(e.target as HTMLSelectElement).value
 															)}
-														class="min-h-[48px] w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-black/40 px-4 py-2.5 text-base text-[#f5f7f8] focus:border-[#007AFF] focus:outline-none"
+														class="control-field min-h-[48px] w-full cursor-pointer appearance-none border border-border bg-background px-4 py-2.5 text-base text-foreground focus:border-accent focus:outline-none"
 													>
 														<option value="total">Total Points</option>
 														<option value="race">Race to</option>
 														<option value="time">Timed</option>
 													</select>
 													<div
-														class="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[9px] text-muted-foreground/60"
+														class="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-xs text-muted-foreground"
 													>
-														▼
+														<Icons name="chevron-down" size={16} />
 													</div>
 												</div>
 											</div>
 
 											<!-- Points / Minutes -->
 											<div class="flex flex-col gap-2">
-												<span
-													class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
-												>
+												<span class="text-xs font-semibold tracking-normal text-muted-foreground">
 													{tsState.scoringMode === 'time'
 														? 'Minutes'
 														: tsState.scoringMode === 'race'
@@ -482,11 +461,11 @@
 															: 'Total Points'}
 												</span>
 												<div
-													class="flex min-h-[48px] items-center justify-between rounded-xl border border-white/10 bg-black/30 px-2 py-1.5"
+													class="flex min-h-[48px] items-center justify-between rounded-card border border-border bg-muted/40 px-2 py-1.5"
 												>
 													<button
 														type="button"
-														class="flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/5 text-sm font-black text-white hover:bg-white/10 disabled:opacity-50"
+														class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center border border-border bg-muted text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50"
 														disabled={(tsState.pointsPerMatch ?? 24) <= 4}
 														onclick={() =>
 															tournament.updateField(
@@ -497,12 +476,12 @@
 													>
 														−
 													</button>
-													<span class="text-xs font-black text-[#f5f7f8]"
+													<span class="text-xs font-semibold text-foreground"
 														>{tsState.pointsPerMatch ?? 24}</span
 													>
 													<button
 														type="button"
-														class="flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/5 text-sm font-black text-white hover:bg-white/10 disabled:opacity-50"
+														class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center border border-border bg-muted text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50"
 														disabled={(tsState.pointsPerMatch ?? 24) >= 50}
 														onclick={() =>
 															tournament.updateField(
@@ -518,8 +497,7 @@
 
 											<!-- Tiebreaker -->
 											<div class="flex flex-col gap-2 sm:col-span-2">
-												<span
-													class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+												<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 													>Tiebreaker</span
 												>
 												<div class="relative">
@@ -530,16 +508,16 @@
 																'tiebreaker',
 																(e.target as HTMLSelectElement).value
 															)}
-														class="min-h-[48px] w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-black/40 px-4 py-2.5 text-base text-[#f5f7f8] focus:border-[#007AFF] focus:outline-none"
+														class="control-field min-h-[48px] w-full cursor-pointer appearance-none border border-border bg-background px-4 py-2.5 text-base text-foreground focus:border-accent focus:outline-none"
 													>
 														<option value="difference">Game Difference</option>
 														<option value="most_won">Most Games Won</option>
 														<option value="shared">Shared (Equal)</option>
 													</select>
 													<div
-														class="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[9px] text-muted-foreground/60"
+														class="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-xs text-muted-foreground"
 													>
-														▼
+														<Icons name="chevron-down" size={16} />
 													</div>
 												</div>
 											</div>
@@ -562,9 +540,9 @@
 								/>
 
 								<!-- Division Group Summary Grid -->
-								<div class="mt-6 border-t border-white/5 pt-6">
+								<div class="mt-6 border-t border-border pt-6">
 									<h4
-										class="mb-4 text-left text-xs font-black tracking-wider text-muted-foreground uppercase"
+										class="mb-4 text-left text-xs font-semibold tracking-normal text-muted-foreground"
 									>
 										Division Group Summary
 									</h4>
@@ -576,18 +554,18 @@
 													p.divisionId === d.id || (!p.divisionId && (p.division || 'A') === d.name)
 											)}
 											<div
-												class="flex flex-col space-y-3 rounded-xl border border-white/5 bg-black/20 p-4 text-left"
+												class="flex flex-col space-y-3 rounded-card border border-border bg-muted/30 p-4 text-left"
 											>
 												<!-- Division Badge Header -->
-												<div class="flex items-center justify-between border-b border-white/5 pb-2">
+												<div class="flex items-center justify-between border-b border-border pb-2">
 													<span
-														class="inline-flex h-6 items-center justify-center rounded-lg border px-2.5 text-xs font-black uppercase {getDivisionColorClass(
+														class="inline-flex h-6 items-center justify-center border px-2.5 text-xs font-semibold {getDivisionColorClass(
 															d.name
 														)}"
 													>
 														Division {d.name}
 													</span>
-													<span class="text-[10px] font-black text-muted-foreground uppercase">
+													<span class="text-xs font-semibold text-muted-foreground">
 														{divPlayers.length}
 														{divPlayers.length === 1 ? 'Player' : 'Players'}
 													</span>
@@ -599,15 +577,15 @@
 												>
 													{#each divPlayers as p, pIdx}
 														<li
-															class="flex items-center gap-2 truncate text-xs font-bold text-[#f5f7f8]"
+															class="flex items-center gap-2 truncate text-xs font-bold text-foreground"
 														>
-															<span class="text-[9px] font-black text-white/20"
+															<span class="text-xs font-semibold text-muted-foreground"
 																>{(pIdx + 1).toString().padStart(2, '0')}</span
 															>
 															<span class="truncate">{p.name}</span>
 														</li>
 													{:else}
-														<li class="text-[10px] font-bold text-white/20 italic">
+														<li class="text-xs font-bold text-muted-foreground italic">
 															No players assigned
 														</li>
 													{/each}
@@ -627,7 +605,7 @@
 								onclick={handleGenerate}
 								disabled={!isReadyToGenerate}
 								fullWidth
-								class="bg-[#007AFF] py-3.5 text-xs font-black tracking-wider text-[#020607] uppercase shadow-[0_4px_25px_rgba(0,122,255,0.15)] hover:bg-[#007AFF] disabled:cursor-not-allowed disabled:opacity-50"
+								class="justify-between py-3.5 text-xs font-semibold tracking-normal  disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								Generate Division Schedule
 							</Button>
@@ -635,10 +613,10 @@
 							{#if !isReadyToGenerate}
 								<div
 									in:fade
-									class="flex items-center justify-center gap-2 rounded-xl border border-warning/20 bg-warning/5 px-3 py-2"
+									class="flex items-center justify-center gap-2 border border-warning/20 bg-warning/5 px-3 py-2"
 								>
-									<Icons name="warning" class="h-3.5 w-3.5 shrink-0 text-warning" />
-									<p class="text-[11px] font-black tracking-wider text-warning uppercase">
+									<Icons name="warning" class="h-3.5 w-3.5 shrink-0 text-warning-ink" />
+									<p class="text-xs font-semibold tracking-normal text-warning-ink">
 										Need at least 4 players to start (current: {playerCount})
 									</p>
 								</div>
@@ -647,8 +625,7 @@
 					</div>
 				</GlassCard>
 
-				<!-- History log outside setup card -->
-				<div class="mx-auto w-full max-w-4xl pt-16">
+				<div class="w-full pt-12">
 					<HistorySection />
 				</div>
 			</div>

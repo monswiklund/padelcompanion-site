@@ -4,7 +4,12 @@
 	import { fade } from 'svelte/transition';
 	import { getRoundName } from '$lib/tournament/bracket/bracketGeneration';
 
-	const ts = $derived(tournament.state);
+	let {
+		state: externalState,
+		readOnly = false
+	}: { state?: typeof tournament.state; readOnly?: boolean } = $props();
+	const ts = $derived(externalState ?? tournament.state);
+	const disabled = $derived(readOnly || !!ts.completedAt);
 	const bracket = $derived(ts.bracket);
 	const matches = $derived(bracket?.matches || []);
 	const numRounds = $derived(bracket?.numRounds || 0);
@@ -21,17 +26,17 @@
 		return r;
 	});
 
-	function handleResult(matchId: number, score1: number, score2: number) {
+	function handleResult(matchId: number, score1: number | null, score2: number | null) {
 		tournament.updateBracketResult(matchId, score1, score2);
 	}
 
 	function getMatchWinner(match: any) {
-		if (match.score1 == null || match.score2 == null) return null;
+		if (match.score1 == null || match.score2 == null || match.score1 === match.score2) return null;
 		return match.score1 > match.score2 ? 1 : 2;
 	}
 </script>
 
-<div class="custom-scrollbar animate-fade-in overflow-x-auto pb-24 font-sans select-none">
+<div class="custom-scrollbar animate-fade-in overflow-x-auto pb-6 font-sans select-none">
 	<div class="inline-flex min-w-full items-stretch gap-8 p-4">
 		{#each rounds as round, rIdx}
 			<div
@@ -40,11 +45,13 @@
 			>
 				<!-- Round Header -->
 				<div class="flex flex-col items-center gap-2">
-					<h3 class="font-display text-xl leading-none font-black tracking-normal text-foreground uppercase">
+					<h3
+						class="font-display text-xl leading-none font-semibold tracking-normal text-foreground"
+					>
 						{round.name}
 					</h3>
 					<div
-						class="h-0.5 w-8 rounded-full bg-foreground/20 transition-colors group-hover:bg-accent"
+						class="h-0.5 w-8 rounded-full bg-foreground/20 transition-colors group-hover:bg-accent group-hover:text-accent-foreground"
 					></div>
 				</div>
 
@@ -54,28 +61,20 @@
 						{@const winner = getMatchWinner(match)}
 						<div class="group relative">
 							<div
-								class={cn(
-									'overflow-hidden rounded-xl border transition-all duration-200 relative z-30',
-									match.completed
-										? 'border-white/5 bg-white/[0.01] opacity-50'
-										: 'border-white/10 bg-[#161b22]/90 group-hover:border-white/20'
-								)}
+								class="relative z-30 overflow-hidden rounded-md border border-t-[3px] border-border border-t-accent bg-card"
 							>
 								<!-- Team 1 -->
 								<div
 									class={cn(
-										'flex items-center justify-between gap-4 border-b border-white/5 p-3.5 px-4.5 transition-all',
-										winner === 1 ? 'bg-white/5' : 'bg-transparent'
+										'flex items-center justify-between gap-3 border-b border-border p-4 transition-all',
+										winner === 1 ? 'bg-mint' : 'bg-transparent'
 									)}
 								>
 									<div class="flex min-w-0 items-center gap-3">
-										<span class="text-[9px] font-black tracking-wider text-white/25 uppercase"
-											>S1</span
-										>
 										<span
 											class={cn(
 												'text-sm leading-snug font-bold tracking-normal break-words',
-												winner === 1 ? 'text-[#007AFF]' : 'text-white'
+												winner === 1 ? 'text-accent-ink' : 'text-foreground'
 											)}
 										>
 											{match.team1Name || 'TBD'}
@@ -83,15 +82,18 @@
 									</div>
 									<input
 										type="number"
+										disabled={disabled || !match.team1Id || !match.team2Id}
 										inputmode="numeric"
 										min="0"
 										enterkeyhint="done"
-										class="h-9 w-11 [appearance:textfield] rounded-md border border-white/10 bg-black/40 text-center text-base font-black text-white transition-all outline-none focus:border-[#007AFF] focus:bg-[#007AFF]/5 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+										aria-label={`${round.name} match ${mIdx + 1} team 1 score`}
+										class="control-score h-11 w-11 [appearance:textfield] border border-border bg-muted text-center text-base font-semibold text-foreground transition-colors outline-none focus:border-accent focus:bg-accent/10 [::-webkit-inner-spin-button]:appearance-none [::-webkit-outer-spin-button]:appearance-none"
 										value={match.score1 ?? ''}
 										oninput={(e) => {
-											const s1 = parseInt((e.target as HTMLInputElement).value);
-											const s2 = match.score2 || 0;
-											if (!isNaN(s1)) handleResult(match.id, s1, s2);
+											const input = (e.target as HTMLInputElement).value;
+											const s1 = input === '' ? null : Number(input);
+											const s2 = match.score2 ?? null;
+											handleResult(match.id, s1, s2);
 										}}
 									/>
 								</div>
@@ -99,61 +101,53 @@
 								<!-- Team 2 -->
 								<div
 									class={cn(
-										'flex items-center justify-between gap-4 p-3.5 px-4.5 transition-all',
-										winner === 2 ? 'bg-white/5' : 'bg-transparent'
+										'flex items-center justify-between gap-3 p-4 transition-colors',
+										winner === 2 && 'bg-mint'
 									)}
 								>
-									<div class="flex min-w-0 items-center gap-3">
-										<span class="text-[9px] font-black tracking-wider text-white/25 uppercase"
-											>S2</span
-										>
-										<span
-											class={cn(
-												'text-sm leading-snug font-bold tracking-normal break-words',
-												winner === 2 ? 'text-[#007AFF]' : 'text-white'
-											)}
-										>
-											{match.team2Name || 'TBD'}
-										</span>
-									</div>
+									<span
+										class={cn(
+											'min-w-0 text-sm font-bold break-words',
+											winner === 2 ? 'text-accent-ink' : 'text-foreground'
+										)}
+									>
+										{match.team2Name || 'TBD'}
+									</span>
 									<input
 										type="number"
+										disabled={disabled || !match.team1Id || !match.team2Id}
 										inputmode="numeric"
 										min="0"
 										enterkeyhint="done"
-										class="h-9 w-11 [appearance:textfield] rounded-md border border-white/10 bg-black/40 text-center text-base font-black text-white transition-all outline-none focus:border-[#007AFF] focus:bg-[#007AFF]/5 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+										aria-label={`${round.name} match ${mIdx + 1} team 2 score`}
 										value={match.score2 ?? ''}
+										placeholder="-"
 										oninput={(e) => {
-											const s2 = parseInt((e.target as HTMLInputElement).value);
-											const s1 = match.score1 || 0;
-											if (!isNaN(s2)) handleResult(match.id, s1, s2);
+											const input = (e.target as HTMLInputElement).value;
+											const s2 = input === '' ? null : Number(input);
+											const s1 = match.score1 ?? null;
+											handleResult(match.id, s1, s2);
 										}}
+										class="control-score h-11 w-11 [appearance:textfield] border border-border bg-muted text-center text-base font-semibold text-foreground transition-colors outline-none focus:border-accent focus:bg-accent/10 [::-webkit-inner-spin-button]:appearance-none [::-webkit-outer-spin-button]:appearance-none"
 									/>
 								</div>
 							</div>
 
 							<!-- Tree Connector Bracket Lines -->
 							{#if rIdx < rounds.length - 1}
-								{@const verticalHeight = Math.pow(2, rIdx) * 62}
-								<!-- Horizontal exit line -->
 								<div
-									class="absolute top-1/2 -right-4 h-[2px] w-4 bg-white/10 transition-colors group-hover:bg-[#007AFF]/30 z-10"
+									class="absolute top-1/2 -right-4 z-10 h-[2px] w-4 bg-border transition-colors group-hover:bg-accent/30"
 								></div>
-
-								<!-- Vertical connecting branch -->
 								<div
 									class={cn(
-										'absolute w-[2px] bg-white/10 transition-colors group-hover:bg-[#007AFF]/30 -right-4 z-10',
-										mIdx % 2 === 0 ? 'top-1/2' : 'bottom-1/2'
+										'absolute -right-4 z-10 w-[2px] bg-border transition-colors group-hover:bg-accent/30',
+										mIdx % 2 === 0 ? 'top-1/2 bottom-0' : 'top-0 bottom-1/2'
 									)}
-									style="height: {verticalHeight}px;"
 								></div>
-
-								<!-- Midpoint horizontal merge line (only drawn on top card of each pair) -->
 								{#if mIdx % 2 === 0}
 									<div
-										class="absolute h-[2px] w-4 bg-white/10 transition-colors group-hover:bg-[#007AFF]/30 -right-8 z-10"
-										style="top: calc(50% + {verticalHeight}px);"
+										class="absolute -right-8 z-10 h-[2px] w-4 bg-border transition-colors group-hover:bg-accent/30"
+										style="top: calc(50% + 1.25rem)"
 									></div>
 								{/if}
 							{/if}
@@ -173,7 +167,7 @@
 		background: transparent;
 	}
 	.custom-scrollbar::-webkit-scrollbar-thumb {
-		background: var(--border, rgba(255, 255, 255, 0.12));
+		background: var(--border);
 		border-radius: 10px;
 	}
 </style>

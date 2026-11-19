@@ -62,3 +62,5 @@ B4|2026-07-20|`api.padelcompanion.se` pointed at Hetzner but was absent from the
 B5|2026-07-20|backend Docker builds had no allowlisted context, so local env and persisted session files could enter the image|V10
 B6|2026-07-20|the imported production release lacked an executable bit on its restore verifier, so direct script execution stopped deployment after backup|V10
 B7|2026-07-20|Caddy's active upstream health interval briefly retained the replaced API as unhealthy, so a one-shot public check triggered rollback after the new container was healthy|V10,V11
+B8|2026-07-28|header active-route comparison used a literal outside the generated route union|V9
+B9|2026-07-28|bracket team-two score input called a removed helper after a partial UI refactor|V9

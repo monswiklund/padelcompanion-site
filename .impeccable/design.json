@@ -1,0 +1,603 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-19T10:07:50.800554+00:00",
+  "title": "Design System: Padel Companion",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Primary",
+        "tonalRamp": [
+          "oklch(15.0% 0.1612 263.5)",
+          "oklch(26.4% 0.1612 263.5)",
+          "oklch(37.9% 0.1612 263.5)",
+          "oklch(49.3% 0.1612 263.5)",
+          "oklch(60.7% 0.1612 263.5)",
+          "oklch(72.1% 0.1612 263.5)",
+          "oklch(83.6% 0.1612 263.5)",
+          "oklch(95.0% 0.1612 263.5)"
+        ]
+      },
+      "primary-foreground": {
+        "role": "primary",
+        "displayName": "Primary Foreground",
+        "tonalRamp": [
+          "oklch(15.0% 0.0000 0.0)",
+          "oklch(26.4% 0.0000 0.0)",
+          "oklch(37.9% 0.0000 0.0)",
+          "oklch(49.3% 0.0000 0.0)",
+          "oklch(60.7% 0.0000 0.0)",
+          "oklch(72.1% 0.0000 0.0)",
+          "oklch(83.6% 0.0000 0.0)",
+          "oklch(95.0% 0.0000 0.0)"
+        ]
+      },
+      "accent-ink": {
+        "role": "primary",
+        "displayName": "Accent Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.1529 263.0)",
+          "oklch(26.4% 0.1529 263.0)",
+          "oklch(37.9% 0.1529 263.0)",
+          "oklch(49.3% 0.1529 263.0)",
+          "oklch(60.7% 0.1529 263.0)",
+          "oklch(72.1% 0.1529 263.0)",
+          "oklch(83.6% 0.1529 263.0)",
+          "oklch(95.0% 0.1529 263.0)"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Accent Dark",
+        "tonalRamp": [
+          "oklch(15.0% 0.1336 263.6)",
+          "oklch(26.4% 0.1336 263.6)",
+          "oklch(37.9% 0.1336 263.6)",
+          "oklch(49.3% 0.1336 263.6)",
+          "oklch(60.7% 0.1336 263.6)",
+          "oklch(72.1% 0.1336 263.6)",
+          "oklch(83.6% 0.1336 263.6)",
+          "oklch(95.0% 0.1336 263.6)"
+        ]
+      },
+      "accent-light": {
+        "role": "primary",
+        "displayName": "Accent Light",
+        "tonalRamp": [
+          "oklch(15.0% 0.0229 266.9)",
+          "oklch(26.4% 0.0229 266.9)",
+          "oklch(37.9% 0.0229 266.9)",
+          "oklch(49.3% 0.0229 266.9)",
+          "oklch(60.7% 0.0229 266.9)",
+          "oklch(72.1% 0.0229 266.9)",
+          "oklch(83.6% 0.0229 266.9)",
+          "oklch(95.0% 0.0229 266.9)"
+        ]
+      },
+      "court-blue": {
+        "role": "primary",
+        "displayName": "Court Blue",
+        "tonalRamp": [
+          "oklch(15.0% 0.1479 263.0)",
+          "oklch(26.4% 0.1479 263.0)",
+          "oklch(37.9% 0.1479 263.0)",
+          "oklch(49.3% 0.1479 263.0)",
+          "oklch(60.7% 0.1479 263.0)",
+          "oklch(72.1% 0.1479 263.0)",
+          "oklch(83.6% 0.1479 263.0)",
+          "oklch(95.0% 0.1479 263.0)"
+        ]
+      },
+      "court-white": {
+        "role": "primary",
+        "displayName": "Court White",
+        "tonalRamp": [
+          "oklch(15.0% 0.0080 278.6)",
+          "oklch(26.4% 0.0080 278.6)",
+          "oklch(37.9% 0.0080 278.6)",
+          "oklch(49.3% 0.0080 278.6)",
+          "oklch(60.7% 0.0080 278.6)",
+          "oklch(72.1% 0.0080 278.6)",
+          "oklch(83.6% 0.0080 278.6)",
+          "oklch(95.0% 0.0080 278.6)"
+        ]
+      },
+      "ball": {
+        "role": "secondary",
+        "displayName": "Ball",
+        "tonalRamp": [
+          "oklch(15.0% 0.1882 116.9)",
+          "oklch(26.4% 0.1882 116.9)",
+          "oklch(37.9% 0.1882 116.9)",
+          "oklch(49.3% 0.1882 116.9)",
+          "oklch(60.7% 0.1882 116.9)",
+          "oklch(72.1% 0.1882 116.9)",
+          "oklch(83.6% 0.1882 116.9)",
+          "oklch(95.0% 0.1882 116.9)"
+        ]
+      },
+      "ball-ink": {
+        "role": "secondary",
+        "displayName": "Ball Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0449 261.9)",
+          "oklch(26.4% 0.0449 261.9)",
+          "oklch(37.9% 0.0449 261.9)",
+          "oklch(49.3% 0.0449 261.9)",
+          "oklch(60.7% 0.0449 261.9)",
+          "oklch(72.1% 0.0449 261.9)",
+          "oklch(83.6% 0.0449 261.9)",
+          "oklch(95.0% 0.0449 261.9)"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Background",
+        "tonalRamp": [
+          "oklch(15.0% 0.0067 97.4)",
+          "oklch(26.4% 0.0067 97.4)",
+          "oklch(37.9% 0.0067 97.4)",
+          "oklch(49.3% 0.0067 97.4)",
+          "oklch(60.7% 0.0067 97.4)",
+          "oklch(72.1% 0.0067 97.4)",
+          "oklch(83.6% 0.0067 97.4)",
+          "oklch(95.0% 0.0067 97.4)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Foreground",
+        "tonalRamp": [
+          "oklch(15.0% 0.0587 261.4)",
+          "oklch(26.4% 0.0587 261.4)",
+          "oklch(37.9% 0.0587 261.4)",
+          "oklch(49.3% 0.0587 261.4)",
+          "oklch(60.7% 0.0587 261.4)",
+          "oklch(72.1% 0.0587 261.4)",
+          "oklch(83.6% 0.0587 261.4)",
+          "oklch(95.0% 0.0587 261.4)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Card",
+        "tonalRamp": [
+          "oklch(15.0% 0.0054 95.1)",
+          "oklch(26.4% 0.0054 95.1)",
+          "oklch(37.9% 0.0054 95.1)",
+          "oklch(49.3% 0.0054 95.1)",
+          "oklch(60.7% 0.0054 95.1)",
+          "oklch(72.1% 0.0054 95.1)",
+          "oklch(83.6% 0.0054 95.1)",
+          "oklch(95.0% 0.0054 95.1)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": [
+          "oklch(15.0% 0.0066 106.5)",
+          "oklch(26.4% 0.0066 106.5)",
+          "oklch(37.9% 0.0066 106.5)",
+          "oklch(49.3% 0.0066 106.5)",
+          "oklch(60.7% 0.0066 106.5)",
+          "oklch(72.1% 0.0066 106.5)",
+          "oklch(83.6% 0.0066 106.5)",
+          "oklch(95.0% 0.0066 106.5)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Muted Foreground",
+        "tonalRamp": [
+          "oklch(15.0% 0.0332 256.6)",
+          "oklch(26.4% 0.0332 256.6)",
+          "oklch(37.9% 0.0332 256.6)",
+          "oklch(49.3% 0.0332 256.6)",
+          "oklch(60.7% 0.0332 256.6)",
+          "oklch(72.1% 0.0332 256.6)",
+          "oklch(83.6% 0.0332 256.6)",
+          "oklch(95.0% 0.0332 256.6)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Border",
+        "tonalRamp": [
+          "oklch(15.0% 0.0117 252.1)",
+          "oklch(26.4% 0.0117 252.1)",
+          "oklch(37.9% 0.0117 252.1)",
+          "oklch(49.3% 0.0117 252.1)",
+          "oklch(60.7% 0.0117 252.1)",
+          "oklch(72.1% 0.0117 252.1)",
+          "oklch(83.6% 0.0117 252.1)",
+          "oklch(95.0% 0.0117 252.1)"
+        ]
+      },
+      "ring": {
+        "role": "neutral",
+        "displayName": "Ring",
+        "tonalRamp": [
+          "oklch(15.0% 0.1869 262.3)",
+          "oklch(26.4% 0.1869 262.3)",
+          "oklch(37.9% 0.1869 262.3)",
+          "oklch(49.3% 0.1869 262.3)",
+          "oklch(60.7% 0.1869 262.3)",
+          "oklch(72.1% 0.1869 262.3)",
+          "oklch(83.6% 0.1869 262.3)",
+          "oklch(95.0% 0.1869 262.3)"
+        ]
+      },
+      "mint": {
+        "role": "neutral",
+        "displayName": "Supporting Blue Tint (legacy mint)",
+        "tonalRamp": [
+          "oklch(15.0% 0.0191 263.0)",
+          "oklch(26.4% 0.0191 263.0)",
+          "oklch(37.9% 0.0191 263.0)",
+          "oklch(49.3% 0.0191 263.0)",
+          "oklch(60.7% 0.0191 263.0)",
+          "oklch(72.1% 0.0191 263.0)",
+          "oklch(83.6% 0.0191 263.0)",
+          "oklch(95.0% 0.0191 263.0)"
+        ]
+      },
+      "lavender": {
+        "role": "neutral",
+        "displayName": "Supporting Gray Blue (legacy lavender)",
+        "tonalRamp": [
+          "oklch(15.0% 0.0092 258.3)",
+          "oklch(26.4% 0.0092 258.3)",
+          "oklch(37.9% 0.0092 258.3)",
+          "oklch(49.3% 0.0092 258.3)",
+          "oklch(60.7% 0.0092 258.3)",
+          "oklch(72.1% 0.0092 258.3)",
+          "oklch(83.6% 0.0092 258.3)",
+          "oklch(95.0% 0.0092 258.3)"
+        ]
+      },
+      "peach": {
+        "role": "neutral",
+        "displayName": "Supporting Warm Neutral (legacy peach)",
+        "tonalRamp": [
+          "oklch(15.0% 0.0137 93.0)",
+          "oklch(26.4% 0.0137 93.0)",
+          "oklch(37.9% 0.0137 93.0)",
+          "oklch(49.3% 0.0137 93.0)",
+          "oklch(60.7% 0.0137 93.0)",
+          "oklch(72.1% 0.0137 93.0)",
+          "oklch(83.6% 0.0137 93.0)",
+          "oklch(95.0% 0.0137 93.0)"
+        ]
+      },
+      "success": {
+        "role": "neutral",
+        "displayName": "Success",
+        "tonalRamp": [
+          "oklch(15.0% 0.0837 158.1)",
+          "oklch(26.4% 0.0837 158.1)",
+          "oklch(37.9% 0.0837 158.1)",
+          "oklch(49.3% 0.0837 158.1)",
+          "oklch(60.7% 0.0837 158.1)",
+          "oklch(72.1% 0.0837 158.1)",
+          "oklch(83.6% 0.0837 158.1)",
+          "oklch(95.0% 0.0837 158.1)"
+        ]
+      },
+      "destructive": {
+        "role": "neutral",
+        "displayName": "Destructive",
+        "tonalRamp": [
+          "oklch(15.0% 0.1575 20.1)",
+          "oklch(26.4% 0.1575 20.1)",
+          "oklch(37.9% 0.1575 20.1)",
+          "oklch(49.3% 0.1575 20.1)",
+          "oklch(60.7% 0.1575 20.1)",
+          "oklch(72.1% 0.1575 20.1)",
+          "oklch(83.6% 0.1575 20.1)",
+          "oklch(95.0% 0.1575 20.1)"
+        ]
+      },
+      "warning": {
+        "role": "neutral",
+        "displayName": "Warning",
+        "tonalRamp": [
+          "oklch(15.0% 0.0640 89.6)",
+          "oklch(26.4% 0.0640 89.6)",
+          "oklch(37.9% 0.0640 89.6)",
+          "oklch(49.3% 0.0640 89.6)",
+          "oklch(60.7% 0.0640 89.6)",
+          "oklch(72.1% 0.0640 89.6)",
+          "oklch(83.6% 0.0640 89.6)",
+          "oklch(95.0% 0.0640 89.6)"
+        ]
+      },
+      "warning-foreground": {
+        "role": "neutral",
+        "displayName": "Warning Foreground",
+        "tonalRamp": [
+          "oklch(15.0% 0.0660 82.4)",
+          "oklch(26.4% 0.0660 82.4)",
+          "oklch(37.9% 0.0660 82.4)",
+          "oklch(49.3% 0.0660 82.4)",
+          "oklch(60.7% 0.0660 82.4)",
+          "oklch(72.1% 0.0660 82.4)",
+          "oklch(83.6% 0.0660 82.4)",
+          "oklch(95.0% 0.0660 82.4)"
+        ]
+      },
+      "warning-ink": {
+        "role": "neutral",
+        "displayName": "Warning Ink",
+        "tonalRamp": [
+          "oklch(15.0% 0.0907 80.9)",
+          "oklch(26.4% 0.0907 80.9)",
+          "oklch(37.9% 0.0907 80.9)",
+          "oklch(49.3% 0.0907 80.9)",
+          "oklch(60.7% 0.0907 80.9)",
+          "oklch(72.1% 0.0907 80.9)",
+          "oklch(83.6% 0.0907 80.9)",
+          "oklch(95.0% 0.0907 80.9)"
+        ]
+      },
+      "dark-background": {
+        "role": "neutral",
+        "displayName": "Dark Background",
+        "tonalRamp": [
+          "oklch(15.0% 0.0332 258.3)",
+          "oklch(26.4% 0.0332 258.3)",
+          "oklch(37.9% 0.0332 258.3)",
+          "oklch(49.3% 0.0332 258.3)",
+          "oklch(60.7% 0.0332 258.3)",
+          "oklch(72.1% 0.0332 258.3)",
+          "oklch(83.6% 0.0332 258.3)",
+          "oklch(95.0% 0.0332 258.3)"
+        ]
+      },
+      "dark-foreground": {
+        "role": "neutral",
+        "displayName": "Dark Foreground",
+        "tonalRamp": [
+          "oklch(15.0% 0.0070 268.5)",
+          "oklch(26.4% 0.0070 268.5)",
+          "oklch(37.9% 0.0070 268.5)",
+          "oklch(49.3% 0.0070 268.5)",
+          "oklch(60.7% 0.0070 268.5)",
+          "oklch(72.1% 0.0070 268.5)",
+          "oklch(83.6% 0.0070 268.5)",
+          "oklch(95.0% 0.0070 268.5)"
+        ]
+      },
+      "dark-card": {
+        "role": "neutral",
+        "displayName": "Dark Card",
+        "tonalRamp": [
+          "oklch(15.0% 0.0386 256.7)",
+          "oklch(26.4% 0.0386 256.7)",
+          "oklch(37.9% 0.0386 256.7)",
+          "oklch(49.3% 0.0386 256.7)",
+          "oklch(60.7% 0.0386 256.7)",
+          "oklch(72.1% 0.0386 256.7)",
+          "oklch(83.6% 0.0386 256.7)",
+          "oklch(95.0% 0.0386 256.7)"
+        ]
+      },
+      "dark-primary": {
+        "role": "neutral",
+        "displayName": "Dark Primary",
+        "tonalRamp": [
+          "oklch(15.0% 0.0891 264.8)",
+          "oklch(26.4% 0.0891 264.8)",
+          "oklch(37.9% 0.0891 264.8)",
+          "oklch(49.3% 0.0891 264.8)",
+          "oklch(60.7% 0.0891 264.8)",
+          "oklch(72.1% 0.0891 264.8)",
+          "oklch(83.6% 0.0891 264.8)",
+          "oklch(95.0% 0.0891 264.8)"
+        ]
+      },
+      "dark-primary-foreground": {
+        "role": "neutral",
+        "displayName": "Dark Primary Foreground",
+        "tonalRamp": [
+          "oklch(15.0% 0.0739 260.8)",
+          "oklch(26.4% 0.0739 260.8)",
+          "oklch(37.9% 0.0739 260.8)",
+          "oklch(49.3% 0.0739 260.8)",
+          "oklch(60.7% 0.0739 260.8)",
+          "oklch(72.1% 0.0739 260.8)",
+          "oklch(83.6% 0.0739 260.8)",
+          "oklch(95.0% 0.0739 260.8)"
+        ]
+      },
+      "dark-border": {
+        "role": "neutral",
+        "displayName": "Dark Border",
+        "tonalRamp": [
+          "oklch(15.0% 0.0397 256.8)",
+          "oklch(26.4% 0.0397 256.8)",
+          "oklch(37.9% 0.0397 256.8)",
+          "oklch(49.3% 0.0397 256.8)",
+          "oklch(60.7% 0.0397 256.8)",
+          "oklch(72.1% 0.0397 256.8)",
+          "oklch(83.6% 0.0397 256.8)",
+          "oklch(95.0% 0.0397 256.8)"
+        ]
+      },
+      "dark-ring": {
+        "role": "neutral",
+        "displayName": "Dark Ring",
+        "tonalRamp": [
+          "oklch(15.0% 0.0690 264.1)",
+          "oklch(26.4% 0.0690 264.1)",
+          "oklch(37.9% 0.0690 264.1)",
+          "oklch(49.3% 0.0690 264.1)",
+          "oklch(60.7% 0.0690 264.1)",
+          "oklch(72.1% 0.0690 264.1)",
+          "oklch(83.6% 0.0690 264.1)",
+          "oklch(95.0% 0.0690 264.1)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Courtside Display",
+        "purpose": "Large sporting statement; home uses a tight uppercase variant."
+      },
+      "headline": {
+        "displayName": "Section Headline",
+        "purpose": "Section and tournament headings."
+      },
+      "body": {
+        "displayName": "Readable Body",
+        "purpose": "DM Sans instructions, names and controls."
+      },
+      "label": {
+        "displayName": "Clear Label",
+        "purpose": "Supporting labels and tournament metadata."
+      },
+      "score": {
+        "displayName": "Tabular Score",
+        "purpose": "Condensed numeric fields and prominent scores."
+      }
+    },
+    "shadows": [
+      {
+        "name": "menu",
+        "value": "0 8px 24px color-mix(in srgb, var(--foreground) 12%, transparent)",
+        "purpose": "Compact menu separation; ordinary working surfaces remain flat."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-state",
+        "value": "150\u2013180ms ease",
+        "purpose": "Color and boundary state changes."
+      },
+      {
+        "name": "appear",
+        "value": "220ms ease; translateY(4px) to none",
+        "purpose": "Shared content entrance; suppressed for reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "small",
+        "value": "640px"
+      },
+      {
+        "name": "navigation-and-hero",
+        "value": "768px"
+      },
+      {
+        "name": "desktop",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Court-blue action with a minimum 48px target.",
+      "html": "<button class=\"ds-primary\">Create a tournament</button>",
+      "css": ".ds-primary{font-family:var(--font-sans, 'DM Sans', sans-serif);min-height:3rem;padding:.625rem 1rem;border-radius:var(--control-radius,.4rem);font-size:.875rem;font-weight:600;line-height:1.5;cursor:pointer;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;border:1px solid var(--primary,#153d9c);background:var(--primary,#153d9c);color:var(--primary-foreground,#fff)}.ds-primary:hover{background:var(--accent-dark,#0c2b76)}.ds-primary:focus-visible{outline:2px solid var(--ring,#2058ca);outline-offset:3px;}"
+    },
+    {
+      "name": "Secondary Action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Opaque bordered action alongside the primary.",
+      "html": "<button class=\"ds-secondary\">View history</button>",
+      "css": ".ds-secondary{font-family:var(--font-sans, 'DM Sans', sans-serif);min-height:3rem;padding:.625rem 1rem;border-radius:var(--control-radius,.4rem);font-size:.875rem;font-weight:600;line-height:1.5;cursor:pointer;transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease;border:1px solid var(--border,#c8ced5);background:var(--card,#fffefa);color:var(--foreground,#142441)}.ds-secondary:hover{background:var(--muted,#eeeee9)}.ds-secondary:focus-visible{outline:2px solid var(--ring,#2058ca);outline-offset:3px;}"
+    },
+    {
+      "name": "Court Name Field",
+      "kind": "input",
+      "refersTo": "input-default",
+      "description": "Readable editable text with a visible boundary and focus ring.",
+      "html": "<label class=\"ds-label\">Court name<input class=\"ds-field\" value=\"Centre court\"/></label>",
+      "css": ".ds-label{font-family:var(--font-sans, 'DM Sans', sans-serif);display:grid;gap:.5rem;color:var(--foreground,#142441);font-size:.875rem}.ds-field{font-family:var(--font-sans, 'DM Sans', sans-serif);min-height:3rem;max-width:100%;padding:.625rem .875rem;border:1px solid var(--border,#c8ced5);border-radius:var(--control-radius,.4rem);background:var(--input,#fffefa);color:var(--foreground,#142441);font-size:1rem}.ds-field:focus{border-color:var(--ring,#2058ca)}.ds-field:focus-visible{outline:2px solid var(--ring,#2058ca);outline-offset:3px;}"
+    },
+    {
+      "name": "Tournament Navigation",
+      "kind": "nav",
+      "description": "Wrapping links with a quiet blue current state.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Tournament formats\"><a href=\"#generator\" aria-current=\"page\">Generator</a><a href=\"#history\">History</a></nav>",
+      "css": ".ds-nav{font-family:var(--font-sans, 'DM Sans', sans-serif);display:flex;flex-wrap:wrap;gap:.25rem}.ds-nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 1rem;border-radius:.75rem;font-size:.875rem;text-decoration:none;color:var(--muted-foreground,#536072)}.ds-nav a[aria-current]{background:var(--mint,#e4ebf8);color:var(--foreground,#142441)}.ds-nav a:hover{background:var(--muted,#eeeee9)}.ds-nav a:focus-visible{outline:2px solid var(--ring,#2058ca);outline-offset:3px;}"
+    },
+    {
+      "name": "Result Signal",
+      "kind": "chip",
+      "description": "Restrained yellow state label with readable dark ink.",
+      "html": "<span class=\"ds-pending\">Awaiting result</span>",
+      "css": ".ds-pending{font-family:var(--font-sans, 'DM Sans', sans-serif);display:inline-flex;padding:.2rem .45rem;background:var(--ball,#def54a);color:var(--ball-ink,#18243a);font-size:.78rem;font-weight:650}"
+    },
+    {
+      "name": "Working Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Flat opaque surface with a quiet visible boundary.",
+      "html": "<section class=\"ds-panel\"><h3>Match settings</h3><p>Choose courts and scoring for your group.</p></section>",
+      "css": ".ds-panel{font-family:var(--font-sans, 'DM Sans', sans-serif);padding:var(--panel-padding,1.5rem);border:1px solid var(--border,#c8ced5);border-radius:1rem;background:var(--card,#fffefa);color:var(--foreground,#142441)}.ds-panel h3{margin:0;font-family:var(--font-display,\"Barlow Condensed\",sans-serif);font-size:1.8rem}.ds-panel p{margin:.75rem 0 0;color:var(--muted-foreground,#536072);line-height:1.5}"
+    },
+    {
+      "name": "Court Match Sheet",
+      "kind": "custom",
+      "refersTo": "input-score",
+      "description": "Court and state above two aligned name-score rows; names preserve original case.",
+      "html": "<section class=\"ds-match\"><header><h3>Court 1</h3><span>Result entered</span></header><label class=\"ds-team\"><span>Alex &amp; Bo</span><input aria-label=\"Alex and Bo score\" type=\"text\" inputmode=\"numeric\" value=\"17\"/></label><label class=\"ds-team\"><span>Mika &amp; Elin</span><input aria-label=\"Mika and Elin score\" type=\"text\" inputmode=\"numeric\" value=\"7\"/></label></section>",
+      "css": ".ds-match{font-family:var(--font-sans, 'DM Sans', sans-serif);padding:0 1rem .25rem;border:1px solid var(--border,#c8ced5);border-top:3px solid var(--court-blue,#10368b);border-radius:.45rem;background:var(--card,#fffefa);color:var(--foreground,#142441)}.ds-match header,.ds-team{display:flex;align-items:center;justify-content:space-between;gap:.75rem;border-bottom:1px solid var(--border,#c8ced5)}.ds-match header{padding:.75rem 0;flex-wrap:wrap}.ds-match h3{margin:0;font:700 1.4em/1.1 var(--font-display,\"Barlow Condensed\",sans-serif)}.ds-match header>span{font-size:.78rem;font-weight:650;color:var(--muted-foreground,#536072)}.ds-team{padding:.5rem 0;font-size:1.12em;font-weight:650}.ds-team:last-child{border-bottom:0}.ds-team>span{min-width:0;overflow-wrap:anywhere}.ds-team input{flex:none;width:3.4rem;height:3rem;text-align:center;border:1px solid var(--muted-foreground,#536072);border-radius:var(--control-radius,.4rem);background:var(--input,#fffefa);color:var(--foreground,#142441);font:700 2em/1 var(--font-display,\"Barlow Condensed\",sans-serif);font-variant-numeric:tabular-nums}.ds-team input:focus-visible{outline:2px solid var(--ring,#2058ca);outline-offset:3px;}"
+    },
+    {
+      "name": "Sample Scoreboard",
+      "kind": "custom",
+      "description": "Blue sample team-score rows; the full landing component places generated imagery above them.",
+      "html": "<figure class=\"ds-board\"><figcaption>Sample match \u00b7 Court 2</figcaption><div><span>Alex &amp; Mika</span><strong>17</strong></div><div><span>Sam &amp; Noor</span><strong>13</strong></div><footer>Americano \u00b7 Round 3 of 7</footer></figure>",
+      "css": ".ds-board{font-family:var(--font-sans, 'DM Sans', sans-serif);margin:0;padding:1rem;border-radius:.55rem;background:var(--court-blue,#10368b);color:var(--court-white,#f8f9ff)}.ds-board figcaption,.ds-board footer{font-size:.75rem}.ds-board figcaption{padding-bottom:.65rem;border-bottom:1px solid #ffffff68}.ds-board>div{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.24rem 0 .38rem;border-bottom:1px solid #ffffff45;font-family:var(--font-display,\"Barlow Condensed\",sans-serif);font-weight:700;text-transform:uppercase}.ds-board>div span{min-width:0;overflow-wrap:anywhere;font-size:2rem}.ds-board strong{font-size:3rem;font-variant-numeric:tabular-nums}.ds-board footer{padding-top:.75rem}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Courtside Scoreboard",
+    "overview": "Padel Companion takes its visual cues from a courtside scoreboard. Warm white gives names, court assignments and instructions room to breathe; court blue carries decisive actions and the sample scoreboard. Restrained ball yellow marks play or a result still needed, always beside a readable label.\n\nBarlow Condensed gives headings and scores their sporting proportions, while DM Sans keeps controls and player names easy to read. Flat opaque surfaces, precise dividers and aligned team-score rows support quick use from the sideline. The retained dark theme uses the same semantic hierarchy with navy surfaces and pale blue actions.",
+    "keyCharacteristics": [
+      "Warm white canvas, navy ink, court blue actions and restrained ball yellow signals.",
+      "Barlow Condensed headings and tabular scores paired with DM Sans controls and names.",
+      "Shared centered shell and equal inline gutters across header, navigation, content and footer.",
+      "Names and scores aligned in two team rows, with court and result status above.",
+      "Flat opaque surfaces, visible boundaries and short state transitions."
+    ],
+    "rules": [
+      {
+        "name": "The Signal Rule",
+        "body": "Use ball yellow for a labeled play or result signal, never as the default action or a team-versus-team divider.",
+        "section": "colors"
+      },
+      {
+        "name": "The Name and Score Rule",
+        "body": "Keep each score beside its team; preserve player-entered case and let long names wrap. Use tabular figures for numeric alignment.",
+        "section": "typography"
+      },
+      {
+        "name": "The Shared Edge Rule",
+        "body": "Shared shell regions keep the same centered maximum width and equal inline gutters.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "**Do** align shared surfaces to the centered page shell and keep equal inline gutters.",
+      "**Do** use semantic foreground and state colors in both themes.",
+      "**Do** keep each team name beside its score, with a neutral divider between opponents.",
+      "**Do** label sample matches, generated imagery and watch previews as illustrative.",
+      "**Do** preserve readable labels, visible keyboard focus and reduced-motion operation."
+    ],
+    "donts": [
+      "**Don't** treat legacy mint, lavender and peach token names as the visual direction; they now resolve to quiet supporting tints.",
+      "**Don't** use ball yellow for ordinary buttons or every selected state.",
+      "**Don't** add translucent glass, ambient glows or decorative motion to ordinary working surfaces.",
+      "**Don't** force core navigation or setup controls to scroll horizontally.",
+      "**Don't** present sample scores or generated imagery as evidence of a real event."
+    ]
+  }
+}

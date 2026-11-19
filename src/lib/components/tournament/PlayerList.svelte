@@ -115,11 +115,11 @@
 	}
 
 	const DIVISION_CLASSES: Record<string, string> = {
-		A: 'text-[#FF3B30] bg-[#FF3B30]/10 border-[#FF3B30]/20',
-		B: 'text-[#42A5F5] bg-[#42A5F5]/10 border-[#42A5F5]/20',
-		C: 'text-[#34C759] bg-[#34C759]/10 border-[#34C759]/20',
-		D: 'text-[#FFD700] bg-[#FFD700]/10 border-[#FFD700]/20',
-		E: 'text-[#AF52DE] bg-[#AF52DE]/10 border-[#AF52DE]/20'
+		A: 'text-destructive bg-peach border-border',
+		B: 'text-foreground bg-lavender border-border',
+		C: 'text-success bg-mint/10 border-success/20',
+		D: 'text-warning-ink bg-warning border-border',
+		E: 'text-foreground bg-lavender border-border'
 	};
 
 	const displayItems = $derived(showAll ? items : items.slice(0, 16));
@@ -130,12 +130,12 @@
 	<!-- Header -->
 	<div class="flex items-center justify-between border-b border-border pb-3">
 		<div class="flex items-center gap-3">
-			<h3 class="font-display text-sm font-black tracking-tight text-foreground uppercase">
+			<h3 class="font-display text-sm font-semibold tracking-tight text-foreground">
 				{title}
 			</h3>
 			<div class="group relative">
 				<span
-					class="rounded-md border border-border bg-foreground/10 px-2 py-0.5 text-[8px] font-black tracking-wider text-foreground uppercase transition-all group-hover:border-accent group-hover:bg-accent"
+					class="border border-border bg-muted px-2 py-0.5 text-xs font-semibold tracking-normal text-foreground transition-colors group-hover:border-accent group-hover:bg-accent group-hover:text-accent-foreground"
 				>
 					{items.length} ACTIVE
 				</span>
@@ -146,7 +146,7 @@
 			{#if onImport}
 				<button
 					type="button"
-					class="min-h-[44px] cursor-pointer rounded-lg border border-border bg-foreground/5 px-3 text-[8px] font-black tracking-wider text-foreground/50 uppercase transition-all hover:bg-foreground/10 hover:text-foreground"
+					class="control-button control-secondary min-h-12 cursor-pointer border border-border bg-card px-3 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					onclick={() => (isImportOpen = true)}
 				>
 					Import
@@ -155,7 +155,7 @@
 			{#if onClear && items.length > 0}
 				<button
 					type="button"
-					class="min-h-[44px] cursor-pointer rounded-lg border border-[#FF3B30]/10 bg-[#FF3B30]/5 px-3 text-[8px] font-black tracking-wider text-[#FF3B30]/50 uppercase transition-all hover:bg-[#FF3B30]/10 hover:text-[#FF3B30]"
+					class="control-button control-danger min-h-12 cursor-pointer border border-destructive/30 bg-destructive/5 px-3 text-xs font-semibold tracking-normal text-destructive/70 transition-colors hover:bg-destructive/10 hover:text-destructive"
 					onclick={() => {
 						showConfirmModal(
 							'Clear Session',
@@ -179,7 +179,8 @@
 		<input
 			type="text"
 			enterkeyhint="done"
-			class="min-h-[48px] w-full rounded-xl border border-border bg-foreground/5 py-3 pr-16 pl-4 text-base font-semibold tracking-wider text-foreground shadow-sm transition-all placeholder:text-foreground/30 focus:border-foreground/40 focus:bg-foreground/10 focus:outline-none"
+			aria-label={`${singularTitle} name`}
+			class="control-field control-entry min-h-12 w-full border border-border bg-card py-3 pr-16 pl-4 text-base font-semibold tracking-wide text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
 			placeholder={`ADD ${singularTitle.toUpperCase()} NAME...`}
 			bind:value={inputValue}
 			onkeydown={handleKeyDown}
@@ -191,7 +192,7 @@
 				size="sm"
 				onclick={handleAdd}
 				disabled={!inputValue.trim() || items.length >= maxItems}
-				class="h-full rounded-lg px-3.5 text-[9px] tracking-wider"
+				class="h-full rounded-lg px-3.5 text-xs tracking-normal"
 			>
 				ADD
 			</Button>
@@ -201,9 +202,7 @@
 	<!-- View Toggle -->
 	{#if showViewToggle && items.length > 0}
 		<div class="flex items-center justify-end gap-2">
-			<span class="text-[8px] font-black tracking-wider text-foreground/20 uppercase"
-				>Display Mode</span
-			>
+			<span class="text-xs font-semibold tracking-normal text-muted-foreground">Display Mode</span>
 			<div class="flex rounded-lg border border-border bg-foreground/5 p-0.5">
 				<button
 					type="button"
@@ -211,27 +210,12 @@
 					class={cn(
 						'flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-md p-1 transition-all',
 						viewMode === 'list'
-							? 'bg-foreground text-background'
-							: 'text-foreground/20 hover:text-foreground'
+							? 'bg-mint text-foreground'
+							: 'text-muted-foreground hover:text-foreground'
 					)}
 					onclick={() => toggleView('list')}
 				>
-					<svg
-						width="11"
-						height="11"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="3"
-						stroke-linecap="round"
-					>
-						<line x1="8" y1="6" x2="21" y2="6"></line>
-						<line x1="8" y1="12" x2="21" y2="12"></line>
-						<line x1="8" y1="18" x2="21" y2="18"></line>
-						<circle cx="3" cy="6" r="1"></circle>
-						<circle cx="3" cy="12" r="1"></circle>
-						<circle cx="3" cy="18" r="1"></circle>
-					</svg>
+					<Icons name="list" size={16} />
 				</button>
 				<button
 					type="button"
@@ -239,25 +223,12 @@
 					class={cn(
 						'flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-md p-1 transition-all',
 						viewMode === 'grid'
-							? 'bg-foreground text-background'
-							: 'text-foreground/20 hover:text-foreground'
+							? 'bg-mint text-foreground'
+							: 'text-muted-foreground hover:text-foreground'
 					)}
 					onclick={() => toggleView('grid')}
 				>
-					<svg
-						width="11"
-						height="11"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="3"
-						stroke-linecap="round"
-					>
-						<rect x="3" y="3" width="7" height="7"></rect>
-						<rect x="14" y="3" width="7" height="7"></rect>
-						<rect x="14" y="14" width="7" height="7"></rect>
-						<rect x="3" y="14" width="7" height="7"></rect>
-					</svg>
+					<Icons name="grid" size={16} />
 				</button>
 			</div>
 		</div>
@@ -269,7 +240,7 @@
 			'w-full overflow-hidden transition-all duration-300',
 			viewMode === 'grid'
 				? 'grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3'
-				: 'flex flex-col divide-y divide-border/60 rounded-xl border border-border bg-card/30'
+				: 'flex flex-col divide-y divide-border border border-border bg-card'
 		)}
 	>
 		{#each displayItems as item, idx (item.id || idx)}
@@ -278,8 +249,8 @@
 				class={cn(
 					'group/item relative flex items-center gap-2 overflow-hidden transition-all duration-300',
 					viewMode === 'grid'
-						? 'rounded-lg border border-border bg-card/40 px-3 py-1.5 hover:translate-y-0.5 hover:scale-[1.005] hover:border-foreground/20 hover:bg-foreground/10 hover:shadow-lg'
-						: 'bg-transparent pl-3.5 pr-4 py-2.5 hover:bg-foreground/5 border-l-2 border-transparent hover:border-l-accent',
+						? 'border border-border bg-card px-3 py-1.5 hover:border-foreground hover:bg-muted'
+						: 'border-l border-transparent bg-transparent py-2.5 pr-4 pl-3.5 hover:border-l-accent hover:bg-muted',
 					dragIndex === idx
 						? viewMode === 'grid'
 							? 'border-accent opacity-30'
@@ -294,27 +265,29 @@
 			>
 				{#if onReorder}
 					<span
-						class="cursor-move text-[9px] font-black tracking-wider text-foreground/10 transition-colors select-none group-hover/item:text-accent"
+						class="cursor-move text-xs font-semibold tracking-normal text-foreground/10 transition-colors select-none group-hover/item:text-accent-ink"
 					>
-						::
+						<Icons name="grip" size={16} />
 					</span>
 				{/if}
 
 				<span
-					class="w-4 text-[9px] font-black text-foreground/30 transition-colors group-hover/item:text-foreground/60"
+					class="w-4 text-xs font-semibold text-muted-foreground transition-colors group-hover/item:text-foreground/60"
 				>
 					{(idx + 1).toString().padStart(2, '0')}
 				</span>
 
-				<div class="mr-2 flex-1 flex items-center gap-2 min-w-0">
-					<span class="text-xs font-black tracking-wider break-words text-foreground truncate">
+				<div class="mr-2 flex min-w-0 flex-1 items-center gap-2">
+					<span class="truncate text-xs font-semibold tracking-normal break-words text-foreground">
 						{item.name}
 					</span>
 					{#if showDivisions}
 						<button
 							type="button"
 							onclick={() => onCycleDivision && onCycleDivision(item, idx)}
-							class="inline-flex h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded border px-1.5 text-[8px] font-black uppercase transition-all hover:scale-105 active:scale-95 {DIVISION_CLASSES[item.division || 'A'] || 'text-foreground/60 bg-foreground/5 border-white/5'}"
+							class="control-button control-icon inline-flex h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded border px-1.5 text-xs font-semibold transition-all hover:scale-105 active:scale-95 {DIVISION_CLASSES[
+								item.division || 'A'
+							] || 'border-white/5 bg-foreground/5 text-foreground/60'}"
 							title="Click to cycle division"
 							aria-label="Cycle division"
 						>
@@ -333,7 +306,8 @@
 
 				<button
 					type="button"
-					class="flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-md border border-transparent text-foreground/40 transition-all hover:border-destructive/10 hover:bg-destructive/10 hover:text-destructive"
+					class="control-button control-danger control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-md border border-transparent text-muted-foreground transition-all hover:border-destructive/10 hover:bg-destructive/10 hover:text-destructive"
+					aria-label={`Remove ${item.name}`}
 					onclick={() => onRemove(idx)}
 				>
 					<Icons name="trash" size={11} />
@@ -350,7 +324,7 @@
 	{#if hasMore}
 		<button
 			type="button"
-			class="mt-3 min-h-[44px] w-full cursor-pointer rounded-lg border border-border bg-foreground/5 py-2.5 text-center text-[9px] font-black tracking-wider text-foreground/50 uppercase transition-all hover:bg-foreground/10 hover:text-foreground"
+			class="control-button control-secondary mt-3 min-h-[44px] w-full cursor-pointer rounded-lg border border-border bg-foreground/5 py-2.5 text-center text-xs font-semibold tracking-normal text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 			onclick={() => (showAll = !showAll)}
 		>
 			{showAll ? 'COLLAPSE PLAYER LIST' : `EXPAND LIST (+${items.length - 16} MORE)`}
@@ -360,8 +334,8 @@
 	<!-- Hint -->
 	{#if hintText}
 		<div class="mt-4 rounded-xl border border-border bg-foreground/5 p-3">
-			<div class="mb-1 text-[8px] font-black tracking-wider text-accent uppercase">Pro Tip</div>
-			<div class="text-[10px] leading-relaxed text-muted-foreground">
+			<div class="mb-1 text-xs font-semibold tracking-normal text-accent-ink">Pro Tip</div>
+			<div class="text-xs leading-relaxed text-muted-foreground">
 				{@render hintText()}
 			</div>
 		</div>
@@ -388,25 +362,25 @@
 					<div
 						{...props}
 						transition:scale={{ duration: 220, start: 0.97, opacity: 0 }}
-						class="fixed top-1/2 left-1/2 z-[801] max-h-[90dvh] w-full max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-card border border-border bg-popover p-6 shadow-lg md:p-8"
+						class="fixed top-1/2 left-1/2 z-[801] max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-card rounded-xl border border-border bg-popover p-6 shadow-lg md:p-8"
 					>
 						<Dialog.Title
-							class="mb-2 font-display text-2xl font-black tracking-normal text-foreground"
+							class="mb-2 font-display text-2xl font-semibold tracking-normal text-foreground"
 						>
 							{importTitle}
 						</Dialog.Title>
-						<p class="mb-6 text-xs font-black tracking-wider text-muted-foreground uppercase">
+						<p class="mb-6 text-xs font-semibold tracking-normal text-muted-foreground">
 							Fast batch entry
 						</p>
 
 						<div class="mb-6 space-y-4">
 							<textarea
 								enterkeyhint="done"
-								class="min-h-[300px] w-full resize-none rounded-xl border border-border bg-foreground/[0.03] p-5 text-sm font-semibold tracking-normal text-foreground transition-all placeholder:text-foreground/25 focus:border-accent focus:outline-none md:p-6"
+								class="control-field min-h-[300px] w-full resize-none rounded-xl border border-border bg-foreground/[0.03] p-5 text-base font-semibold tracking-normal text-foreground transition-all placeholder:text-muted-foreground focus:border-accent focus:outline-none md:p-6"
 								placeholder={importPlaceholder}
 								bind:value={importValue}
 							></textarea>
-							<p class="text-center text-[10px] tracking-wider text-muted-foreground">
+							<p class="text-center text-xs tracking-normal text-muted-foreground">
 								Tip: Paste from WhatsApp, Excel or Notes. One name per line.
 							</p>
 						</div>

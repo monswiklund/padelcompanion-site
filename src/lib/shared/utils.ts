@@ -1,3 +1,5 @@
+import { mount, unmount } from 'svelte';
+import Icons from '$lib/components/Icons.svelte';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -26,6 +28,8 @@ interface ToastOptions {
 	duration?: number;
 	dismissible?: boolean;
 }
+
+let removeActiveToast: (() => void) | undefined;
 
 /**
  * Show a toast notification
@@ -60,17 +64,16 @@ export function showToast(message: string, options: ToastOptions | number | stri
 	dismissible = dismissible ?? typeDefaults.dismissible;
 
 	// Remove existing toast
-	const existing = document.querySelector('.toast');
-	if (existing) existing.remove();
+	removeActiveToast?.();
 
 	// Type icons
-	const icons: Record<ToastType, string> = {
-		success: '✓',
-		error: '✕',
-		warning: '⚠',
-		info: 'ℹ',
-		default: ''
-	};
+	const icons = {
+		success: 'check',
+		error: 'x',
+		warning: 'warning',
+		info: 'info',
+		default: null
+	} as const;
 
 	// Create toast element
 	const toast = document.createElement('div');
@@ -86,11 +89,12 @@ export function showToast(message: string, options: ToastOptions | number | stri
 	}
 
 	// Build content with textContent (XSS-safe)
-	const icon = icons[type] || '';
+	const mountedIcons: ReturnType<typeof mount>[] = [];
+	const icon = icons[type];
 	if (icon) {
 		const iconSpan = document.createElement('span');
 		iconSpan.className = 'toast-icon';
-		iconSpan.textContent = icon;
+		mountedIcons.push(mount(Icons, { target: iconSpan, props: { name: icon, size: 20 } }));
 		toast.appendChild(iconSpan);
 	}
 
@@ -99,18 +103,32 @@ export function showToast(message: string, options: ToastOptions | number | stri
 	messageSpan.textContent = message;
 	toast.appendChild(messageSpan);
 
-	// Dismiss function
-	const dismiss = () => {
-		toast.classList.remove('visible');
-		setTimeout(() => toast.remove(), 300);
+	let autoTimer: ReturnType<typeof setTimeout> | undefined;
+	let removalTimer: ReturnType<typeof setTimeout> | undefined;
+	const remove = () => {
+		clearTimeout(showTimer);
+		clearTimeout(autoTimer);
+		clearTimeout(removalTimer);
+		document.removeEventListener('keydown', handleKeydown);
+		for (const component of mountedIcons) void unmount(component);
+		toast.remove();
+		if (removeActiveToast === remove) removeActiveToast = undefined;
 	};
+	const dismiss = () => {
+		clearTimeout(showTimer);
+		clearTimeout(autoTimer);
+		document.removeEventListener('keydown', handleKeydown);
+		toast.classList.remove('visible');
+		removalTimer ??= setTimeout(remove, 300);
+	};
+	removeActiveToast = remove;
 
 	// Close button for dismissible toasts
 	if (dismissible) {
 		const closeBtn = document.createElement('button');
 		closeBtn.className = 'toast-close';
 		closeBtn.setAttribute('aria-label', 'Close notification');
-		closeBtn.textContent = '×';
+		mountedIcons.push(mount(Icons, { target: closeBtn, props: { name: 'x', size: 16 } }));
 		closeBtn.addEventListener('click', dismiss);
 		toast.appendChild(closeBtn);
 	}
@@ -129,7 +147,6 @@ export function showToast(message: string, options: ToastOptions | number | stri
 	const handleKeydown = (e: KeyboardEvent) => {
 		if (e.key === 'Escape' && dismissible) {
 			dismiss();
-			document.removeEventListener('keydown', handleKeydown);
 		}
 	};
 	if (dismissible) {
@@ -137,14 +154,11 @@ export function showToast(message: string, options: ToastOptions | number | stri
 	}
 
 	// Show with animation
-	setTimeout(() => toast.classList.add('visible'), 10);
+	const showTimer = setTimeout(() => toast.classList.add('visible'), 10);
 
 	// Auto-dismiss (unless sticky: duration = 0)
 	if (duration > 0) {
-		setTimeout(() => {
-			dismiss();
-			document.removeEventListener('keydown', handleKeydown);
-		}, duration);
+		autoTimer = setTimeout(dismiss, duration);
 	}
 }
 

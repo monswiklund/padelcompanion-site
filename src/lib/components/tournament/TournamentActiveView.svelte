@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { activeTournamentName, tournamentFormatNames } from '$lib/tournament/navigation';
 	import { Popover, Slider } from 'bits-ui';
 	import Schedule from './Schedule.svelte';
 	import Leaderboard from './Leaderboard.svelte';
@@ -17,7 +18,9 @@
 	import { CloudService } from '$lib/tournament/sync/cloud';
 	import {
 		saveTournamentCloudLink,
-		getTournamentCloudLink
+		getTournamentCloudLink,
+		recoverLegacyCloudLink,
+		type TournamentCloudLink
 	} from '$lib/tournament/sync/sessionLink';
 	import { buildTournamentShareUrl } from '$lib/tournament/navigation';
 	import { createId } from '$lib/shared/utils';
@@ -41,10 +44,52 @@
 	let isSyncing = $state(false);
 	let isAutoSyncing = $state(false);
 	let lastAutoSyncPayload = '';
+	let cloudLink = $state<TournamentCloudLink | null>(null);
 	let historyPlayer = $state<{ id: string; name: string } | null>(null);
 
+	let mounted = false;
+	let recovery: Promise<void> | undefined;
+
+	function loadCloudLink(): Promise<void> {
+		if (ts.tournamentId) {
+			cloudLink = getTournamentCloudLink(ts.tournamentId);
+			return Promise.resolve();
+		}
+		const startedAt = ts.sessionStartedAt;
+		recovery ??= recoverLegacyCloudLink(ts.tournamentName, startedAt)
+			.then((link) => {
+				// Route initialization can reload the same saved tournament during recovery.
+				if (!mounted || ts.sessionStartedAt !== startedAt || !ts.isLocked || ts.tournamentId)
+					return;
+				const id = link?.sessionId || createId();
+				if (link) saveTournamentCloudLink(id, link);
+				tournament.updateField('tournamentId', id);
+				cloudLink = link;
+			})
+			.finally(() => {
+				recovery = undefined;
+			});
+		return recovery;
+	}
+
 	onMount(() => {
+		mounted = true;
+		function reconnect() {
+			void loadCloudLink().catch(() => {
+				if (mounted)
+					showToast(
+						'Could not reconnect to the shared tournament. Try Share link when online.',
+						'error'
+					);
+			});
+		}
+		reconnect();
+		window.addEventListener('online', reconnect);
 		window.scrollTo({ top: 0, behavior: 'smooth' });
+		return () => {
+			mounted = false;
+			window.removeEventListener('online', reconnect);
+		};
 	});
 
 	// Derivations for the Live Sidebar
@@ -86,6 +131,8 @@
 			'Reset',
 			() => {
 				tournament.snapshot();
+				tournament.updateField('completedAt', null);
+				tournament.updateField('tournamentId', undefined);
 				tournament.updateField('schedule', []);
 				tournament.updateField('currentRound', 0);
 				tournament.updateField('leaderboard', []);
@@ -110,6 +157,9 @@
 				tournament.snapshot();
 				tournament.updateField('hideLeaderboard', false);
 				tournament.updateField('showPositionChanges', false);
+				tournament.updateField('completedAt', Date.now());
+				tournament.updateField('roundStartedAt', null);
+				tournament.updateTimer({ isRunning: false, status: 'paused' });
 
 				saveToHistory(ts as any);
 				launchConfetti();
@@ -143,10 +193,6 @@
 		);
 	}
 
-	function getCloudLinkName() {
-		return ts.tournamentName || 'Untitled Tournament';
-	}
-
 	const autoSyncPayload = $derived(
 		JSON.stringify({
 			players: ts.players,
@@ -159,19 +205,18 @@
 			bracket: ts.bracket,
 			tournamentName: ts.tournamentName,
 			tournamentNotes: ts.tournamentNotes,
-			format: ts.format
+			format: ts.format,
+			completedAt: ts.completedAt
 		})
 	);
 
 	$effect(() => {
-		const existingLink = getTournamentCloudLink(getCloudLinkName());
-		if (!existingLink?.editToken || !ts.players.length || isSyncing) return;
+		const existingLink = cloudLink;
+		const id = ts.tournamentId;
+		const payload = autoSyncPayload;
+		if (!id || !existingLink?.editToken || !ts.players.length || isSyncing) return;
 
-		if (!lastAutoSyncPayload) {
-			lastAutoSyncPayload = autoSyncPayload;
-			return;
-		}
-		if (autoSyncPayload === lastAutoSyncPayload) return;
+		if (payload === lastAutoSyncPayload) return;
 
 		isAutoSyncing = true;
 		const timeout = window.setTimeout(async () => {
@@ -181,8 +226,14 @@
 					existingLink.editToken || '',
 					ts as any
 				);
-				saveTournamentCloudLink(getCloudLinkName(), summary as any);
-				lastAutoSyncPayload = autoSyncPayload;
+				saveTournamentCloudLink(id, {
+					sessionId: summary.id,
+					shareCode: summary.shareCode,
+					editToken: summary.editToken,
+					updatedAt: summary.updatedAt
+				});
+				if (!mounted || ts.tournamentId !== id) return;
+				lastAutoSyncPayload = payload;
 			} catch {
 				showToast('Cloud auto-sync failed', 'error');
 			} finally {
@@ -214,7 +265,7 @@
 						'Adding a player mid-tournament requires switching to Mexicano (Dynamic) pairings. Continue?',
 						'Switch & Add',
 						() => {
-							tournament.updateField('format', 'mexicano');
+							tournament.updateField('format', format === 'team' ? 'teamMexicano' : 'mexicano');
 							tournament.updateField('allRounds', null);
 							proceed();
 						}
@@ -240,7 +291,11 @@
 
 		isSyncing = true;
 		try {
-			const existingLink = getTournamentCloudLink(getCloudLinkName());
+			await loadCloudLink();
+			const id = ts.tournamentId;
+			if (!mounted || !id) return;
+			const payload = autoSyncPayload;
+			const existingLink = getTournamentCloudLink(id);
 			const summary = existingLink
 				? await CloudService.updateSession(
 						existingLink.sessionId,
@@ -249,8 +304,15 @@
 					)
 				: await CloudService.createSession(ts as any);
 
-			saveTournamentCloudLink(getCloudLinkName(), summary as any);
-			lastAutoSyncPayload = autoSyncPayload;
+			saveTournamentCloudLink(id, {
+				sessionId: summary.id,
+				shareCode: summary.shareCode,
+				editToken: summary.editToken,
+				updatedAt: summary.updatedAt
+			});
+			if (!mounted || ts.tournamentId !== id) return;
+			lastAutoSyncPayload = payload;
+			cloudLink = getTournamentCloudLink(id);
 
 			const shareUrl = buildTournamentShareUrl(summary.shareCode);
 			try {
@@ -267,33 +329,19 @@
 		}
 	}
 
-	const formatLabels: Record<string, string> = {
-		americano: 'Americano',
-		mexicano: 'Mexicano',
-		team: 'Team Americano',
-		teamMexicano: 'Team Mexicano',
-		division: 'Division',
-		bracket: 'Bracket',
-		'winners-court': 'Winners Court'
-	};
-
 	const scoringLabels: Record<string, string> = {
 		total: 'Total Points',
 		race: 'Race to Points',
 		time: 'Time Based'
 	};
 
-	const formatLabel = $derived(formatLabels[format] || 'Tournament');
+	const formatLabel = $derived(tournamentFormatNames[format] || 'Tournament');
 	const scoringLabel = $derived(scoringLabels[scoringMode] || 'Scoring');
 
 	const isDivision = $derived(format === 'division');
 </script>
 
-<div
-	class="mx-auto animate-fade-in px-2 py-8 pb-36 sm:px-6 {isDivision
-		? 'max-w-[1920px]'
-		: 'max-w-[1400px]'} noise font-sans select-none"
->
+<div class="animate-fade-in w-full font-sans">
 	{#if historyPlayer}
 		<PlayerMatchHistory
 			playerId={historyPlayer.id}
@@ -303,55 +351,29 @@
 		/>
 	{/if}
 
-	<!-- Active Header -->
-	<header class="relative mb-10 pt-4 text-center">
-		<!-- Live Status Badge -->
-		<div
-			class="mb-6 inline-flex items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-xs font-black tracking-wider text-background uppercase ring-1 ring-border"
-		>
-			<div class="relative">
-				<div class="relative z-10 h-2.5 w-2.5 rounded-full bg-accent"></div>
-			</div>
-			Live
+	<header class="event-head">
+		<div class="event-line">
+			<span class:live={!ts.completedAt}>{ts.completedAt ? 'Tournament completed' : 'Live'}</span
+			><span
+				><span>{formatLabel}</span> · {courts}
+				{courts === 1 ? 'court' : 'courts'} · {scoringLabel}</span
+			>
 		</div>
-
-		<!-- Tournament Title -->
-		<button
-			type="button"
-			class="group mb-6 inline-flex w-full cursor-pointer flex-col items-center gap-3 border-none bg-transparent outline-none"
-			onclick={handleRename}
-		>
-			<h1
-				class="font-display text-4xl leading-tight font-black tracking-normal text-foreground transition-colors duration-200 group-hover:text-accent md:text-5xl lg:text-6xl"
+		<h1 class="section-heading">
+			<button type="button" onclick={handleRename} title="Rename tournament"
+				>{activeTournamentName(tournamentName, format)}</button
 			>
-				{tournamentName || 'ARENA SESSION'}
-			</h1>
-		</button>
-
-		<!-- Quick Stats -->
-		<div class="flex flex-wrap justify-center gap-3">
-			<div
-				class="flex items-center gap-2 rounded-xl border border-border bg-foreground/[0.04] px-4 py-2 text-xs font-black tracking-wider text-foreground/60 uppercase"
-			>
-				<span class="text-foreground/30">MODE</span>
-				<span class="text-foreground">{formatLabel}</span>
-			</div>
-			<div
-				class="flex items-center gap-2 rounded-xl border border-border bg-foreground/[0.04] px-4 py-2 text-xs font-black tracking-wider text-foreground/60 uppercase"
-			>
-				<span class="text-foreground/30">ARENAS</span> <span class="text-foreground">{courts}</span>
-			</div>
-			<div
-				class="flex items-center gap-2 rounded-xl border border-border bg-foreground/[0.04] px-4 py-2 text-xs font-black tracking-wider text-foreground/60 uppercase"
-			>
-				<span class="text-foreground/30">SYSTEM</span>
-				<span class="text-foreground">{scoringLabel}</span>
-			</div>
-		</div>
+		</h1>
+		<nav aria-label="Matchday shortcuts">
+			<a href="#current-matches">Matches</a>
+			{#if format !== 'bracket' && format !== 'winners-court'}<a href="#leaderboard-full"
+					>Standings</a
+				>{/if}
+			<a href="#tournament-tools">Sharing &amp; settings</a>
+		</nav>
 	</header>
-
 	<!-- Main View Area -->
-	<div class="space-y-16 md:space-y-24">
+	<div id="current-matches" class="space-y-8">
 		{#if format === 'bracket'}
 			<div transition:fade={{ duration: 600 }}>
 				<BracketView />
@@ -379,9 +401,7 @@
 
 					<!-- Playoff Standings (Horizontal bar if active) -->
 					{#if !isDivision}
-						<div class="w-full pt-8">
-							<PlayoffStandings />
-						</div>
+						<PlayoffStandings />
 					{/if}
 				</div>
 
@@ -391,11 +411,11 @@
 						<!-- Section 1: Resting Players Indicator -->
 						{#if activeByes.length > 0}
 							<div
-								class="flex flex-col gap-3 rounded-xl border border-border/10 bg-foreground/[0.02] p-5"
+								class="flex flex-col gap-3 rounded-xl border border-border bg-foreground/[0.02] p-5"
 							>
 								<div class="flex items-center gap-2">
-									<Icons name="history" size={14} class="text-accent" />
-									<span class="text-xs font-black tracking-wider text-foreground/45 uppercase"
+									<Icons name="history" size={14} class="text-accent-ink" />
+									<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 										>Resting Players</span
 									>
 								</div>
@@ -404,9 +424,9 @@
 								>
 									{#each activeByes as p, bIdx}
 										{#if bIdx > 0}
-											<span class="text-foreground/15 select-none">•</span>
+											<span class="text-muted-foreground select-none">•</span>
 										{/if}
-										<span class="rounded border border-border/5 bg-foreground/[0.04] px-2.5 py-1"
+										<span class="rounded border border-border bg-foreground/[0.04] px-2.5 py-1"
 											>{p.name}</span
 										>
 									{/each}
@@ -416,62 +436,66 @@
 
 						<!-- Section 2: Compact Live Standings -->
 						<div
-							class="flex flex-col gap-5 rounded-xl border border-border/10 bg-foreground/[0.02] p-6"
+							class="flex flex-col gap-5 rounded-xl border border-border bg-foreground/[0.02] p-6"
 						>
-							<div class="flex items-center justify-between border-b border-border/10 pb-3">
+							<div class="flex items-center justify-between border-b border-border pb-3">
 								<div class="space-y-0.5">
-									<h3 class="text-sm font-black tracking-normal text-foreground">Live Standings</h3>
-									<p class="text-[10px] font-black tracking-wider text-foreground/35 uppercase">
+									<h3 class="text-sm font-semibold tracking-normal text-foreground">
+										Live Standings
+									</h3>
+									<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 										Real-time rank & score updates
 									</p>
 								</div>
-								<Icons name="trophy" size={16} class="text-accent" />
+								<Icons name="trophy" size={16} class="text-accent-ink" />
 							</div>
 
 							<div class="overflow-x-auto pr-1">
 								<table class="w-full">
 									<thead>
 										<tr
-											class="border-b border-border/5 text-left text-[10px] font-black tracking-wider text-foreground/40 uppercase"
+											class="border-b border-border text-left text-xs font-semibold tracking-normal text-muted-foreground"
 										>
 											<th class="w-12 py-2 text-center">Rank</th>
 											<th class="py-2">Player / Team</th>
-											<th class="w-16 py-2 text-right text-accent">Points</th>
+											<th class="w-16 py-2 text-right text-accent-ink">Points</th>
 											<th class="w-12 py-2 text-right">Wins</th>
 										</tr>
 									</thead>
 									<tbody>
 										{#each compactLeaderboard.slice(0, 8) as player}
 											<tr
-												class="group/row cursor-pointer border-b border-border/5 transition-all last:border-b-0 hover:bg-foreground/[0.04]"
+												class="group/row cursor-pointer border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.04]"
 												onclick={() => (historyPlayer = { id: player.id, name: player.name })}
 											>
 												<td class="py-3 text-center">
 													<span
 														class={cn(
-															'inline-flex h-6 w-6 items-center justify-center rounded-md text-[10px] font-black',
+															'inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-semibold',
 															player.rank === 1
-																? 'bg-foreground text-background shadow-sm shadow-foreground/5'
+																? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
 																: player.rank === 2
 																	? 'bg-foreground/20 text-foreground'
 																	: player.rank === 3
 																		? 'bg-foreground/10 text-foreground/60'
-																		: 'bg-foreground/[0.03] text-foreground/45'
+																		: 'bg-foreground/[0.03] text-muted-foreground'
 														)}
 													>
 														{player.rank}
 													</span>
 												</td>
 												<td
-													class="max-w-[180px] py-3 text-[11px] font-black tracking-normal break-words text-foreground transition-colors group-hover/row:text-accent"
+													class="max-w-[180px] py-3 text-xs font-semibold tracking-normal break-words text-foreground transition-colors group-hover/row:text-accent-ink"
 												>
 													{player.name}
 												</td>
-												<td class="py-3 text-right text-[11px] font-black text-accent tabular-nums">
+												<td
+													class="py-3 text-right text-xs font-semibold text-accent-ink tabular-nums"
+												>
 													{player.points}
 												</td>
 												<td
-													class="py-3 text-right text-[11px] font-black text-foreground/50 tabular-nums"
+													class="py-3 text-right text-xs font-semibold text-muted-foreground tabular-nums"
 												>
 													{player.wins}
 												</td>
@@ -482,19 +506,20 @@
 							</div>
 
 							<div
-								class="flex items-center justify-between border-t border-border/10 pt-3 text-[9px] font-black tracking-wider uppercase"
+								class="flex items-center justify-between border-t border-border pt-3 text-xs font-semibold tracking-normal"
 							>
-								<span class="text-foreground/25">{compactLeaderboard.length} Players Active</span>
+								<span class="text-muted-foreground">{compactLeaderboard.length} Players Active</span
+								>
 								<a
 									href="#leaderboard-full"
-									class="cursor-pointer text-accent transition-colors hover:text-foreground"
+									class="cursor-pointer text-accent-ink transition-colors hover:text-foreground"
 									onclick={(e) => {
 										e.preventDefault();
 										const el = document.querySelector('.leaderboard-section');
 										if (el) el.scrollIntoView({ behavior: 'smooth' });
 									}}
 								>
-									View Full Standings →
+									View Full Standings <Icons name="arrow-right" size={16} />
 								</a>
 							</div>
 						</div>
@@ -502,13 +527,13 @@
 						<!-- Section 3: Upcoming Timeline -->
 						{#if hasDesktopPreview}
 							<div
-								class="flex flex-col gap-5 rounded-xl border border-border/10 bg-foreground/[0.02] p-6"
+								class="flex flex-col gap-5 rounded-xl border border-border bg-foreground/[0.02] p-6"
 							>
-								<div class="space-y-0.5 border-b border-border/10 pb-3">
-									<h3 class="text-sm font-black tracking-normal text-foreground">
+								<div class="space-y-0.5 border-b border-border pb-3">
+									<h3 class="text-sm font-semibold tracking-normal text-foreground">
 										Upcoming Schedule
 									</h3>
-									<p class="text-[10px] font-black tracking-wider text-foreground/35 uppercase">
+									<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 										Estimated Start times
 									</p>
 								</div>
@@ -516,11 +541,11 @@
 								<div class="custom-scrollbar max-h-[460px] space-y-6 overflow-y-auto pr-1">
 									{#each upcomingRounds as round}
 										<div class="space-y-2">
-											<div class="flex items-center justify-between border-b border-border/5 pb-1">
-												<span class="text-xs font-black tracking-wider text-foreground/60 uppercase"
+											<div class="flex items-center justify-between border-b border-border pb-1">
+												<span class="text-xs font-semibold tracking-normal text-foreground/60"
 													>{round.name || `Round ${round.number}`}</span
 												>
-												<span class="text-[10px] font-black tracking-wider text-accent uppercase">
+												<span class="text-xs font-semibold tracking-normal text-accent-ink">
 													{getEstimatedRoundStartRelativeLabel(ts, round.number - 1)}
 												</span>
 											</div>
@@ -531,7 +556,7 @@
 														format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
 													<div class="flex items-center justify-between gap-3 py-2.5">
 														<div
-															class="flex min-w-[70px] shrink-0 items-center gap-1.5 text-[10px] font-black tracking-wider text-foreground/40 uppercase"
+															class="flex min-w-[70px] shrink-0 items-center gap-1.5 text-xs font-semibold tracking-normal text-muted-foreground"
 														>
 															<span>{getCourtName(match.court, matchDivision)}</span>
 															{#if matchDivision}
@@ -540,13 +565,13 @@
 														</div>
 
 														<div
-															class="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2 text-[11px] font-bold tracking-normal text-foreground/75"
+															class="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs font-bold tracking-normal text-foreground/75"
 														>
 															<span class="text-right break-words"
 																>{match.team1.map((p) => p.name).join(' / ')}</span
 															>
 															<span
-																class="px-0.5 text-[10px] font-normal text-foreground/15 select-none"
+																class="px-0.5 text-xs font-normal text-muted-foreground select-none"
 																>VS</span
 															>
 															<span class="text-left break-words"
@@ -566,27 +591,26 @@
 			</div>
 
 			<!-- Full Leaderboard Section (Anchored below) -->
-			<div id="leaderboard-full" class="leaderboard-section mt-24">
+			<div id="leaderboard-full" class="leaderboard-section">
 				<Leaderboard />
 			</div>
 		{/if}
 	</div>
 
 	<!-- CONTROL CENTER (Static flow element below content) -->
-	<div class="mt-12 mb-16 flex justify-center w-full px-4">
-		<div
-			class="rounded-full border border-border bg-popover/90 p-2 shadow-2xl ring-1 ring-foreground/5 backdrop-blur-md"
-		>
-			<div class="flex items-center gap-1 md:gap-3">
+	<div id="tournament-tools" class="mt-8 mb-4 flex w-full justify-center">
+		<div class="w-full rounded-lg border border-border bg-card p-4">
+			<h2 class="mb-3 text-lg font-bold">Tournament controls</h2>
+			<div class="flex flex-wrap items-center justify-center gap-3">
 				<!-- Action Group (Left) -->
 				<div class="flex items-center gap-2">
 					<button
 						type="button"
 						class={cn(
-							'flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border transition-all',
+							'flex h-[44px] w-[44px] shrink-0 items-center justify-center border transition-colors',
 							canUndo
-								? 'border-border bg-foreground/[0.05] text-foreground hover:bg-foreground/[0.1]'
-								: 'cursor-not-allowed border-border text-foreground/50 opacity-20'
+								? 'border-border bg-muted text-foreground hover:bg-muted'
+								: 'cursor-not-allowed border-border text-muted-foreground opacity-50'
 						)}
 						onclick={handleUndo}
 						disabled={!canUndo}
@@ -599,24 +623,26 @@
 
 					<button
 						type="button"
-						class="flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center gap-3 rounded-full border border-border bg-foreground/[0.05] text-[11px] font-black tracking-wider text-foreground uppercase transition-all duration-200 hover:bg-foreground hover:text-background md:w-auto md:px-5"
+						class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center gap-3 border border-border bg-muted text-xs font-semibold tracking-normal text-foreground transition-colors hover:bg-white hover:text-foreground md:w-auto md:px-5"
+						disabled={!!ts.completedAt}
+						aria-label="Add late player"
 						onclick={handleAddLatePlayer}
 					>
-						<span class="text-2xl leading-none font-light">+</span>
+						<Icons name="plus" size={20} />
 						<span class="hidden md:inline">Late Entrant</span>
 					</button>
 				</div>
 
 				<!-- System Timer (Center) -->
 				<div class="shrink-0">
-					<MatchTimer />
+					{#if !ts.completedAt}<MatchTimer />{/if}
 				</div>
 
 				<!-- System Controls (Right) -->
 				<div class="flex items-center gap-2">
 					<Popover.Root bind:open={showSettings}>
 						<Popover.Trigger
-							class="flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-foreground/[0.05] text-foreground transition-all hover:bg-foreground/[0.1] data-[state=open]:bg-foreground data-[state=open]:text-background"
+							class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center border border-border bg-muted text-foreground transition-colors hover:bg-muted data-[state=open]:bg-white data-[state=open]:text-foreground"
 							title="Display Preferences"
 							aria-label="Display preferences"
 						>
@@ -627,25 +653,23 @@
 								side="top"
 								align="end"
 								sideOffset={20}
-								class="animate-in fade-in zoom-in-95 slide-in-from-bottom-6 z-[500] w-80 rounded-card border border-border bg-popover/95 p-6 shadow-lg ring-1 ring-foreground/10 backdrop-blur-md duration-200"
+								class="animate-in fade-in z-[500] max-h-[80dvh] w-[calc(100vw-2rem)] max-w-80 overflow-y-auto border border-foreground bg-popover p-6 text-popover-foreground shadow-lg duration-150"
 							>
 								<div class="space-y-10">
 									<div class="space-y-6">
-										<h4 class="text-[11px] font-black tracking-wider text-foreground/40 uppercase">
+										<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
 											Grid Configuration
 										</h4>
-										<div
-											class="grid grid-cols-5 gap-2 rounded-2xl border border-border bg-foreground/[0.03] p-2"
-										>
+										<div class="grid grid-cols-5 gap-2 border border-border bg-muted/40 p-2">
 											{#each [0, 1, 2, 3, 4] as num}
 												<button
 													type="button"
 													onclick={() => tournament.updateField('gridColumns', num)}
 													class={cn(
-														'h-[48px] cursor-pointer rounded-xl text-[11px] font-black transition-all',
+														'h-[48px] cursor-pointer text-xs font-semibold transition-colors',
 														ts.gridColumns === num
-															? 'bg-foreground text-background shadow-xl'
-															: 'text-foreground/40 hover:text-foreground'
+															? 'bg-mint text-foreground shadow-xl'
+															: 'text-muted-foreground hover:text-foreground'
 													)}
 												>
 													{num === 0 ? 'AUTO' : num}
@@ -656,12 +680,10 @@
 
 									<div class="space-y-6">
 										<div class="flex items-center justify-between">
-											<h4
-												class="text-[11px] font-black tracking-wider text-foreground/40 uppercase"
-											>
+											<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
 												Display Scale
 											</h4>
-											<span class="text-[11px] font-black tracking-wider text-foreground uppercase"
+											<span class="text-xs font-semibold tracking-normal text-foreground"
 												>{ts.textSize}%</span
 											>
 										</div>
@@ -694,20 +716,18 @@
 						type="button"
 						onclick={handleCloudSync}
 						disabled={isSyncing}
-						class="flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-foreground text-[11px] font-black tracking-wider text-background uppercase shadow-sm transition-all duration-200 active:scale-95 disabled:opacity-50 md:w-auto md:px-6"
+						class="control-button control-primary control-icon flex h-11 shrink-0 items-center gap-2 px-3 disabled:opacity-50"
 						title="Share link"
 						aria-label="Share link"
 					>
 						<Icons name="cloud" size={18} class="md:hidden" />
-						<span class="hidden md:inline"
-							>{isSyncing ? 'SYNCING...' : isAutoSyncing ? 'SAVING...' : 'SHARE LINK'}</span
-						>
+						<span>{isSyncing ? 'Syncing…' : isAutoSyncing ? 'Saving…' : 'Share link'}</span>
 					</button>
 
-					{#if !isDivision && ts.schedule.some((r) => r.completed)}
+					{#if !ts.completedAt}
 						<button
 							type="button"
-							class="flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#34C759] bg-[#34C759] text-white shadow-sm transition-all active:scale-95"
+							class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center border border-border bg-mint text-foreground transition-colors hover:border-white"
 							onclick={handleEnd}
 							title="Finalize Tournament"
 							aria-label="Finish tournament"
@@ -719,7 +739,7 @@
 
 					<button
 						type="button"
-						class="hidden h-[48px] w-[48px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-foreground/[0.02] text-foreground/30 transition-all hover:bg-[#FF3B30]/10 hover:text-[#FF3B30] md:flex"
+						class="control-button control-danger control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center border border-border bg-muted text-muted-foreground transition-colors hover:border-destructive hover:bg-destructive/15 hover:text-destructive"
 						onclick={handleReset}
 						title="System Reset"
 						aria-label="Reset tournament"
@@ -734,6 +754,51 @@
 </div>
 
 <style>
+	.event-head {
+		margin: 0 0 1.25rem;
+		border-bottom: 1px solid var(--border);
+	}
+	.event-head h1 {
+		margin: 0.35rem 0;
+		line-height: 1;
+	}
+	.event-head h1 button {
+		text-align: left;
+		max-width: 100%;
+		border-radius: 0.25rem;
+	}
+	.event-line,
+	.event-head nav {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 0.5rem 0.85rem;
+	}
+	.event-line {
+		font-size: 0.78rem;
+		font-weight: 600;
+		color: var(--muted-foreground);
+	}
+	.event-line .live {
+		background: var(--ball);
+		color: var(--ball-ink);
+		padding: 0.15rem 0.5rem;
+		border-radius: 0.15rem;
+	}
+	.event-head nav {
+		gap: 1.1rem;
+	}
+	.event-head nav a {
+		min-height: 44px;
+		display: inline-flex;
+		align-items: center;
+		color: var(--accent-ink);
+		font-size: 0.84rem;
+		font-weight: 650;
+		text-decoration: underline;
+		text-underline-offset: 0.25em;
+	}
+
 	/* Custom scrollbar styling for high-density containers */
 	.custom-scrollbar::-webkit-scrollbar {
 		width: 4px;
@@ -743,7 +808,7 @@
 		background: transparent;
 	}
 	.custom-scrollbar::-webkit-scrollbar-thumb {
-		background: var(--border, rgba(255, 255, 255, 0.1));
+		background: var(--border);
 		border-radius: 10px;
 	}
 </style>

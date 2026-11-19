@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import { Select } from 'bits-ui';
 	import { showToast } from '$lib/shared/utils';
 
@@ -57,9 +58,9 @@
 			<button
 				type="button"
 				onclick={() => (isAdding = true)}
-				class="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-foreground/5 px-4 py-2 text-xs font-black tracking-wider text-foreground uppercase transition-all duration-200 hover:border-accent hover:text-accent"
+				class="control-button control-secondary inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-foreground/5 px-4 py-2 text-xs font-semibold tracking-normal text-foreground transition-all duration-200 hover:border-accent hover:text-accent-ink"
 			>
-				+ Add Fixed Pair
+				<Icons name="plus" size={16} /> Add Fixed Pair
 			</button>
 		</div>
 	{/if}
@@ -67,14 +68,12 @@
 	{#if isAdding || pairs.length > 0}
 		<div class="rounded-xl border border-border bg-card/40 p-4 shadow-sm">
 			<div class="mb-4 flex items-center justify-between">
-				<h4 class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">
-					Fixed Pairs
-				</h4>
+				<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">Fixed Pairs</h4>
 				{#if !isAdding}
 					<button
 						type="button"
 						onclick={() => (isAdding = true)}
-						class="hover:text-accent-hover rounded-xl border border-accent/10 bg-accent/5 px-3.5 py-1.5 text-xs font-bold text-accent transition-all hover:border-accent/20 hover:bg-accent/10"
+						class="control-button control-primary hover:text-accent-hover rounded-xl border border-accent/10 bg-accent/5 px-3.5 py-1.5 text-xs font-bold text-accent-ink transition-all hover:border-accent/20 hover:bg-accent/10"
 					>
 						Add Pair
 					</button>
@@ -88,18 +87,19 @@
 						<li
 							class="flex items-center justify-between rounded-xl border border-border bg-background/40 p-2.5 px-4"
 						>
-							<span class="font-display text-sm font-bold text-accent">
+							<span class="font-display text-sm font-bold text-accent-ink">
 								{getPlayerName(pair.player1Id)} & {getPlayerName(pair.player2Id)}
 							</span>
 							<button
 								type="button"
-								class="flex h-6 w-6 items-center justify-center text-lg font-bold text-muted-foreground transition-colors hover:text-[#FF3B30]"
+								class="flex h-11 w-11 shrink-0 items-center justify-center text-lg font-bold text-muted-foreground transition-colors hover:text-destructive"
+								aria-label={`Remove pair ${getPlayerName(pair.player1Id)} and ${getPlayerName(pair.player2Id)}`}
 								onclick={() => {
 									onRemovePair(pair.id);
 									showToast('Partner pair removed', 'info');
 								}}
 							>
-								×
+								<Icons name="x" size={16} />
 							</button>
 						</li>
 					{/each}
@@ -112,14 +112,16 @@
 					<div class="flex flex-col items-center gap-2 sm:flex-row">
 						<Select.Root type="single" value={p1?.toString()} onValueChange={(v) => (p1 = v)}>
 							<Select.Trigger
-								class="flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-background/60 p-3.5 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none sm:flex-1"
+								class="control-field control-select flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-background/60 p-3.5 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none sm:flex-1"
 							>
 								{p1 ? getPlayerName(p1) : 'Select Player 1...'}
-								<span class="ml-2 text-[10px] text-foreground/50">▼</span>
+								<span class="ml-2 text-xs text-muted-foreground"
+									><Icons name="chevron-down" size={16} /></span
+								>
 							</Select.Trigger>
 							<Select.Portal>
 								<Select.Content
-									class="z-[1001] min-w-[200px] rounded-xl border border-border bg-popover p-1 font-sans text-sm shadow-md"
+									class="control-menu z-[1001] w-[var(--bits-select-anchor-width)] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-1 font-sans text-sm [overflow-wrap:anywhere] shadow-md"
 									sideOffset={4}
 								>
 									<Select.Viewport>
@@ -127,7 +129,7 @@
 											<Select.Item
 												value={p.id.toString()}
 												label={p.name}
-												class="cursor-pointer rounded-lg px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-foreground/10"
+												class="control-option cursor-pointer rounded-lg px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-foreground/10"
 											>
 												{p.name}
 											</Select.Item>
@@ -136,17 +138,19 @@
 								</Select.Content>
 							</Select.Portal>
 						</Select.Root>
-						<span class="font-display font-black text-muted-foreground">&</span>
+						<span class="font-display font-semibold text-muted-foreground">&</span>
 						<Select.Root type="single" value={p2?.toString()} onValueChange={(v) => (p2 = v)}>
 							<Select.Trigger
-								class="flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-background/60 p-3.5 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none sm:flex-1"
+								class="control-field control-select flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-background/60 p-3.5 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none sm:flex-1"
 							>
 								{p2 ? getPlayerName(p2) : 'Select Player 2...'}
-								<span class="ml-2 text-[10px] text-foreground/50">▼</span>
+								<span class="ml-2 text-xs text-muted-foreground"
+									><Icons name="chevron-down" size={16} /></span
+								>
 							</Select.Trigger>
 							<Select.Portal>
 								<Select.Content
-									class="z-[1001] min-w-[200px] rounded-xl border border-border bg-popover p-1 font-sans text-sm shadow-md"
+									class="control-menu z-[1001] w-[var(--bits-select-anchor-width)] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-1 font-sans text-sm [overflow-wrap:anywhere] shadow-md"
 									sideOffset={4}
 								>
 									<Select.Viewport>
@@ -154,7 +158,7 @@
 											<Select.Item
 												value={p.id.toString()}
 												label={p.name}
-												class="cursor-pointer rounded-lg px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-foreground/10"
+												class="control-option cursor-pointer rounded-lg px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-foreground/10"
 											>
 												{p.name}
 											</Select.Item>
@@ -168,7 +172,7 @@
 						<button
 							type="button"
 							onclick={() => (isAdding = false)}
-							class="px-4 py-2 text-xs font-black tracking-wider text-muted-foreground uppercase transition-colors hover:text-foreground"
+							class="px-4 py-2 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
 						>
 							Cancel
 						</button>
@@ -176,7 +180,7 @@
 							type="button"
 							disabled={!p1 || !p2}
 							onclick={handleAdd}
-							class="hover:bg-accent-hover rounded-xl bg-accent px-4 py-2.5 text-xs font-black tracking-wider text-white uppercase shadow-md shadow-accent/15 transition-all disabled:pointer-events-none disabled:opacity-50"
+							class="control-button control-primary hover:bg-accent-hover rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold tracking-normal text-accent-foreground shadow-md shadow-accent/15 transition-all disabled:pointer-events-none disabled:opacity-50"
 						>
 							Confirm Pair
 						</button>

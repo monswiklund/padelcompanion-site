@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import { fade, scale } from 'svelte/transition';
 	import { Dialog } from 'bits-ui';
 	import { tournament } from '$lib/stores/tournament.svelte';
@@ -49,9 +50,9 @@
 
 	const resultColors = {
 		win: 'bg-success/10 text-success border-success/20',
-		loss: 'bg-[#FF3B30]/10 text-[#FF3B30] border-[#FF3B30]/20',
-		draw: 'bg-[#FF9500]/10 text-[#FF9500] border-[#FF9500]/20',
-		upcoming: 'bg-foreground/5 text-foreground/30 border-border'
+		loss: 'bg-peach text-destructive border-border',
+		draw: 'bg-peach text-warning-ink border-border',
+		upcoming: 'bg-foreground/5 text-muted-foreground border-border'
 	};
 
 	const resultLabels = {
@@ -93,18 +94,19 @@
 							<div class="flex items-center justify-between border-b border-border p-6">
 								<div class="space-y-1">
 									<Dialog.Title
-										class="m-0 font-display text-2xl font-black tracking-normal text-foreground"
+										class="m-0 font-display text-2xl font-semibold tracking-normal text-foreground"
 									>
 										Match history
 									</Dialog.Title>
-									<p class="text-[10px] font-black tracking-wider text-accent uppercase">
+									<p class="text-xs font-semibold tracking-normal text-accent-ink">
 										{playerName}
 									</p>
 								</div>
 								<Dialog.Close
-									class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-foreground/40 transition-all hover:bg-foreground/10 hover:text-foreground"
+									aria-label="Close match history"
+									class="control-button control-ghost control-icon flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 								>
-									<span class="text-lg">✕</span>
+									<span class="text-lg"><Icons name="x" size={16} /></span>
 								</Dialog.Close>
 							</div>
 
@@ -112,9 +114,7 @@
 							<div class="custom-scrollbar max-h-[60dvh] space-y-4 overflow-y-auto p-6">
 								{#if playerMatches.length === 0}
 									<div class="py-20 text-center">
-										<p
-											class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
-										>
+										<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 											No battle data recorded
 										</p>
 									</div>
@@ -133,13 +133,13 @@
 										>
 											<div class="flex items-center justify-between">
 												<span
-													class="text-[9px] font-black tracking-wider text-foreground/35 uppercase transition-colors group-hover:text-foreground/55"
+													class="text-xs font-semibold tracking-normal text-muted-foreground transition-colors group-hover:text-muted-foreground"
 												>
 													{match.roundName} · {getCourtDisplayName(ts, match.court, matchDivision)}
 												</span>
 												<span
 													class={cn(
-														'rounded-lg border px-3 py-1 text-[8px] font-black tracking-wider uppercase transition-all',
+														'rounded-lg border px-3 py-1 text-xs font-semibold tracking-normal  transition-all',
 														resultColors[result]
 													)}
 												>
@@ -149,7 +149,7 @@
 
 											<div class="flex items-center justify-between gap-6">
 												<div class="flex-1 text-center font-display">
-													<p class="text-xs font-black tracking-normal text-foreground">
+													<p class="text-xs font-semibold tracking-normal text-foreground">
 														{playerName}
 													</p>
 												</div>
@@ -161,29 +161,29 @@
 														>
 															<span
 																class={cn(
-																	'text-xl font-black tabular-nums',
+																	'text-xl font-semibold tabular-nums',
 																	playerScore > opponentScore
 																		? 'text-success'
 																		: playerScore < opponentScore
-																			? 'text-[#FF3B30]'
-																			: 'text-foreground/40'
+																			? 'text-destructive'
+																			: 'text-muted-foreground'
 																)}>{playerScore}</span
 															>
-															<span class="font-black text-foreground/20">-</span>
+															<span class="font-semibold text-muted-foreground">-</span>
 															<span
 																class={cn(
-																	'text-xl font-black tabular-nums',
+																	'text-xl font-semibold tabular-nums',
 																	opponentScore > playerScore
 																		? 'text-success'
 																		: opponentScore < playerScore
-																			? 'text-[#FF3B30]'
-																			: 'text-foreground/40'
+																			? 'text-destructive'
+																			: 'text-muted-foreground'
 																)}>{opponentScore}</span
 															>
 														</div>
 													{:else}
 														<span
-															class="text-[10px] font-black tracking-wider text-foreground/25 uppercase"
+															class="text-xs font-semibold tracking-normal text-muted-foreground"
 															>WAITING</span
 														>
 													{/if}
@@ -191,7 +191,7 @@
 
 												<div class="flex-1 text-center font-display">
 													<p
-														class="truncate text-xs font-black tracking-normal text-foreground/45 transition-colors group-hover:text-foreground/65"
+														class="truncate text-xs font-semibold tracking-normal text-muted-foreground transition-colors group-hover:text-foreground/65"
 													>
 														{opponent.map((p) => p.name).join(' / ')}
 													</p>
@@ -206,7 +206,7 @@
 							<div class="flex justify-center border-t border-border bg-foreground/[0.01] p-5">
 								<Dialog.Close>
 									<button
-										class="text-[10px] font-black tracking-wider text-foreground/35 uppercase transition-colors hover:text-foreground"
+										class="text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
 									>
 										CLOSE RECORD
 									</button>

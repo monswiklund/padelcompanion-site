@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import { onDestroy } from 'svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import { showToast, cn } from '$lib/shared/utils';
@@ -77,8 +78,8 @@
 
 	function resetRound() {
 		showConfirmModal(
-			'RESET ROUND CLOCK?',
-			'DANGER: THIS WILL RESET THE CURRENT ROUND TIMER. PROCEED?',
+			'RESET Round CLOCK?',
+			'DANGER: THIS WILL RESET THE CURRENT Round TIMER. PROCEED?',
 			'RESET CLOCK',
 			() => {
 				if (isTimed) {
@@ -87,7 +88,7 @@
 				} else {
 					tournament.updateField('roundStartedAt', Date.now());
 				}
-				showToast('ROUND TIMER RESET', 'success');
+				showToast('Round TIMER RESET', 'success');
 			}
 		);
 	}
@@ -129,42 +130,31 @@
 	<!-- Round Timer Pill -->
 	<div
 		class={cn(
-			'flex items-center gap-1 rounded-xl border px-1 py-0 ring-1 transition-all duration-200 md:gap-3 md:px-4 md:py-2',
+			'flex items-center gap-1 rounded-xl border px-1 py-0 transition-colors md:gap-3 md:px-4 md:py-2',
 			isCompleted
-				? 'border-[#FF3B30]/30 bg-[#FF3B30]/10 text-[#FF3B30] ring-[#FF3B30]/10'
+				? 'border-destructive/50 bg-destructive/15 text-foreground'
 				: timer.isRunning
-					? 'border-accent/40 bg-accent/10 text-accent ring-accent/10'
-					: 'border-white/5 bg-white/[0.04] text-white/20 ring-transparent'
+					? 'border-accent/50 bg-accent-ink/10 text-accent-ink'
+					: 'border-border bg-muted text-muted-foreground'
 		)}
 	>
 		<button
 			type="button"
 			onclick={toggleStart}
-			class="flex h-[44px] w-[44px] shrink-0 items-center justify-center text-[10px] font-black text-accent transition-all active:scale-95"
+			class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-xs font-semibold text-accent-ink transition-all active:scale-95"
 			title={timer.isRunning ? 'Pause' : 'Start'}
 			aria-label={timer.isRunning ? 'Pause round clock' : 'Start round clock'}
 		>
-			{#if timer.isRunning}
-				<div class="flex gap-1">
-					<div class="h-3 w-1 rounded-full bg-accent"></div>
-					<div class="h-3 w-1 rounded-full bg-accent"></div>
-				</div>
-			{:else}
-				<div
-					class="ml-0.5 h-0 w-0 border-t-[6px] border-b-[6px] border-l-[10px] border-t-transparent border-b-transparent border-l-accent"
-				></div>
-			{/if}
+			<Icons name={timer.isRunning ? 'pause' : 'play'} size={16} />
 		</button>
 
 		<div class="flex flex-col items-center">
-			<span class="mb-1 text-[8px] leading-none font-black tracking-wider uppercase opacity-50">
-				ROUND
-			</span>
+			<span class="mb-1 text-xs leading-normal font-semibold tracking-normal"> Round </span>
 			<button
 				type="button"
 				class={cn(
-					'h-[44px] w-[48px] font-mono text-sm leading-none font-black tracking-tight md:w-[54px] md:text-base',
-					isLow ? 'animate-pulse text-warning' : 'text-white'
+					'h-[44px] w-[48px] font-mono text-sm leading-none font-semibold tracking-tight md:w-[54px] md:text-base',
+					isLow ? 'animate-pulse text-warning-ink' : 'text-foreground'
 				)}
 				onclick={resetRound}
 				title="Reset Round Clock"
@@ -176,14 +166,12 @@
 	</div>
 
 	<!-- Total Timer Pill -->
-	<div
-		class="hidden items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-2 ring-1 ring-white/5 md:flex"
-	>
+	<div class="hidden items-center gap-3 rounded-xl border border-border bg-muted px-4 py-2 md:flex">
 		<div class="flex w-full min-w-[60px] flex-col items-center">
-			<span class="mb-1 text-[8px] leading-none font-black tracking-wider uppercase opacity-35">
-				SESSION
-			</span>
-			<span class="font-mono text-base leading-none font-black tracking-tight text-white/40">
+			<span class="mb-1 text-xs leading-normal font-semibold tracking-normal"> Session </span>
+			<span
+				class="font-mono text-base leading-none font-semibold tracking-tight text-muted-foreground"
+			>
 				{formatTime(totalSeconds)}
 			</span>
 		</div>

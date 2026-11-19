@@ -34,24 +34,21 @@
 	}: Props = $props();
 
 	const base =
-		'relative inline-flex min-h-[44px] items-center justify-center rounded-xl font-black uppercase tracking-wider transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed overflow-hidden active:scale-[0.98] select-none';
+		'control-button relative inline-flex items-center justify-center gap-2 cursor-pointer select-none';
 
 	const variants: Record<Variant, string> = {
-		primary: 'bg-primary text-primary-foreground hover:bg-primary/95 shadow-md hover:shadow-[0_4px_20px_rgba(0,122,255,0.25)]',
-		secondary:
-			'bg-white/[0.02] hover:bg-white/[0.06] border border-white/8 text-foreground shadow-md',
-		accent: 'bg-accent text-accent-foreground hover:bg-accent-light shadow-md hover:shadow-[0_4px_20px_rgba(0,122,255,0.25)]',
-		ghost: 'bg-transparent hover:bg-white/5 text-muted-foreground hover:text-foreground',
-		shiny:
-			'bg-accent text-accent-foreground shadow-[0_10px_28px_rgba(0,122,255,0.25)] hover:bg-accent-light border-0',
-		glass:
-			'glass-premium hover:bg-white/5 text-foreground border border-white/8 hover:border-white/15'
+		primary: 'control-primary',
+		secondary: 'control-secondary',
+		accent: 'control-primary',
+		ghost: 'control-ghost',
+		shiny: 'control-primary',
+		glass: 'control-secondary'
 	};
 
 	const sizes: Record<Size, string> = {
-		sm: 'px-4 py-2 text-xs tracking-wider',
-		md: 'px-6 py-3 text-sm tracking-wider',
-		lg: 'px-8 py-4 text-base tracking-wider'
+		sm: 'control-sm',
+		md: 'control-md',
+		lg: 'control-lg'
 	};
 
 	const cls = $derived(cn(base, variants[variant], sizes[size], fullWidth && 'w-full', klass));
@@ -59,34 +56,10 @@
 
 {#if href}
 	<a {href} class={cls} {target} {rel}>
-		{#if variant === 'shiny'}
-			<div
-				class="pointer-events-none absolute inset-0 h-full w-full -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/20 to-transparent"
-			></div>
-		{/if}
-		<span class="relative z-10">{@render children()}</span>
+		{@render children()}
 	</a>
 {:else}
 	<button {type} {disabled} {onclick} class={cls}>
-		{#if variant === 'shiny'}
-			<div
-				class="pointer-events-none absolute inset-0 h-full w-full -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/20 to-transparent"
-			></div>
-		{/if}
-		<span class="relative z-10">{@render children()}</span>
+		{@render children()}
 	</button>
 {/if}
-
-<style>
-	@keyframes shimmer {
-		0% {
-			transform: translateX(-100%);
-		}
-		100% {
-			transform: translateX(100%);
-		}
-	}
-	.animate-shimmer {
-		animation: shimmer 2s infinite ease-in-out;
-	}
-</style>

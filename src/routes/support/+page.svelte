@@ -1,60 +1,50 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { slide } from 'svelte/transition';
 	import Icons from '$lib/components/Icons.svelte';
-	import { Select } from 'bits-ui';
-
-	const SUBJECT_OPTIONS = [
-		{ value: 'General Inquiry', label: 'General Inquiry' },
-		{ value: 'Bug Report', label: 'Bug Report' },
-		{ value: 'Feature Request', label: 'Feature Request' }
-	];
-
 	const FAQ_DATA = [
 		{
-			category: 'General',
+			category: 'Getting started',
 			items: [
 				{
-					q: 'How do I track a match?',
-					a: 'Open the app and tap "New Match" on the home screen. Add the players, select the scoring format, and tap "Start Match". During the match, simply tap the team that won the point to update the score.'
+					q: 'What is the difference between the website and the app?',
+					a: 'The website is a free, no-account tournament generator for organizers. The separate mobile and watch app is for tracking matches, syncing scores to your phone, keeping personal stats, and comparing results with friends.'
 				},
 				{
-					q: 'Can I use the app on my smartwatch?',
-					a: 'Yes! Padel Companion has fully-featured smartwatch apps for both Apple Watch and Wear OS. You can start matches, track scores, and view statistics directly from your wrist.'
+					q: 'Do I need an account for the web generator?',
+					a: 'No. You can create and run a tournament directly in your browser without signing in.'
 				},
 				{
-					q: "Can I edit a match after it's finished?",
-					a: 'Yes, you can edit the final score, date, and players of any completed match. Go to your "History" tab, select the match you want to modify, and tap the "Edit" button.'
+					q: 'Where is my web tournament saved?',
+					a: 'Tournament progress and local history are stored in the browser on the device you use. You can also export a JSON backup from tournament history.'
 				}
 			]
 		},
 		{
-			category: 'Tournaments',
+			category: 'Tournament desk',
 			items: [
 				{
-					q: 'How do I organize an Americano tournament?',
-					a: 'Go to "Tournaments" and tap "New Tournament". Select "Americano" as the format, add your players, set the number of courts, and the app will automatically generate the schedule.'
+					q: 'How do I run an Americano or Mexicano?',
+					a: 'Open the Tournament Generator, select the format and scoring rules, add at least four players, and generate the match schedule. Enter results as each round finishes.'
 				},
 				{
-					q: 'What is Mexicano format?',
-					a: 'Mexicano is a dynamic tournament format where pairings change after each round based on the leaderboard. The top players are paired against each other.'
+					q: 'Which tournament formats are available?',
+					a: 'The web tools cover Americano, Mexicano, fixed teams, Winners Court, division play, and knockout brackets.'
 				},
 				{
-					q: 'Can I handle uneven numbers of players?',
-					a: 'Absolutely. The tournament engine automatically handles "bye" rounds if you have an uneven number of players (e.g., 5, 9, 13).'
+					q: 'Can I name the courts?',
+					a: 'Yes. In tournament settings, choose custom court names and enter the labels used at your club.'
 				}
 			]
 		},
 		{
-			category: 'Account & Privacy',
+			category: 'Mobile & watch app',
 			items: [
 				{
-					q: 'Is my data synced across devices?',
-					a: "Yes! When you're signed in, your matches and statistics sync automatically across all your devices via iCloud (iOS) or Google Cloud (Android)."
+					q: 'Can I track a match from my watch?',
+					a: 'Yes. The companion app is designed for scoring during play on your watch and syncing the match back to your phone.'
 				},
 				{
-					q: 'How do I delete my account?',
-					a: 'To delete your account, open the app, go to Settings, scroll to the bottom and tap "Delete Account". This action is permanent.'
+					q: 'Is Android available?',
+					a: 'Android availability may vary while the product rolls out. Use the Android updates link on the home page or contact us for the current status.'
 				}
 			]
 		}
@@ -63,303 +53,199 @@
 	let search = $state('');
 	let contactName = $state('');
 	let contactEmail = $state('');
-	let contactSubject = $state('');
+	let contactSubject = $state('General inquiry');
 	let contactMessage = $state('');
 
-	// Track open detail items (so we can close others or style properly)
-	const openItems = $state<Record<string, boolean>>({});
-
-	function toggleItem(key: string) {
-		openItems[key] = !openItems[key];
-	}
-
-	// Reactive filtered FAQs
 	const filteredFaqs = $derived.by(() => {
-		return FAQ_DATA.map((cat) => ({
-			...cat,
-			items: cat.items.filter(
-				(i) =>
-					i.q.toLowerCase().includes(search.toLowerCase()) ||
-					i.a.toLowerCase().includes(search.toLowerCase())
+		const query = search.trim().toLowerCase();
+		if (!query) return FAQ_DATA;
+
+		return FAQ_DATA.map((category) => ({
+			...category,
+			items: category.items.filter(
+				(item) => item.q.toLowerCase().includes(query) || item.a.toLowerCase().includes(query)
 			)
-		})).filter((cat) => cat.items.length > 0);
+		})).filter((category) => category.items.length > 0);
 	});
 
-	function handleContactSubmit(e: Event) {
-		e.preventDefault();
-		const subject = encodeURIComponent(`Support: ${contactSubject}`);
+	function handleContactSubmit(event: SubmitEvent) {
+		event.preventDefault();
+		const subject = encodeURIComponent(`Padel Companion support: ${contactSubject}`);
 		const body = encodeURIComponent(
 			`Name: ${contactName}\nEmail: ${contactEmail}\n\nMessage:\n${contactMessage}`
 		);
 		window.location.href = `mailto:wiklund.labs@gmail.com?subject=${subject}&body=${body}`;
 	}
-
-	onMount(() => {
-		window.scrollTo(0, 0);
-	});
 </script>
 
 <svelte:head>
-	<title>Support | Padel Companion</title>
+	<title>Rules & Support | Padel Companion</title>
 	<meta
 		name="description"
-		content="Find Padel Companion support answers, contact the team, and get help with matches, tournaments, account, and privacy."
+		content="Get help with the Padel Companion web tournament generator, mobile app, match formats, and local tournament history."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/support/" />
-	<meta property="og:type" content="website" />
-	<meta property="og:url" content="https://padelcompanion.se/support/" />
-	<meta property="og:title" content="Support | Padel Companion" />
-	<meta property="og:description" content="Get help with Padel Companion." />
-	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
 </svelte:head>
 
-<main class="min-h-dvh py-20">
-	<div class="mx-auto max-w-4xl px-6">
-		<!-- Header -->
-		<div class="mb-14 animate-fade-in-up text-center">
-			<h1 class="mb-5 font-display text-4xl font-black tracking-normal text-foreground md:text-5xl">
-				How Can We Help?
-			</h1>
-			<p class="mx-auto mb-8 max-w-xl text-lg text-muted-foreground">
-				Find answers to common questions or get in touch with our support team.
-			</p>
-
-			<!-- Search Input -->
-			<div class="relative mx-auto max-w-md">
-				<input
-					type="search"
-					enterkeyhint="search"
-					placeholder="Search for answers..."
-					bind:value={search}
-					class="w-full rounded-xl border border-border bg-card px-5 py-3.5 pr-12 text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
-				/>
-				<span
-					class="absolute top-1/2 right-5 flex -translate-y-1/2 items-center text-muted-foreground"
-				>
-					<Icons name="search" size={18} />
-				</span>
+<div class="min-h-dvh">
+	<header class="border-b border-border bg-card text-foreground">
+		<div class="mx-auto max-w-[1200px] px-5 py-16 lg:py-24">
+			<div class="grid gap-10 lg:grid-cols-[1fr_24rem] lg:items-end">
+				<div>
+					<h1 class="section-heading max-w-[12ch]">Keep the matchday moving.</h1>
+					<p class="mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
+						Find the short answer, learn the formats, or send the team a message.
+					</p>
+				</div>
+				<label class="block">
+					<span class="data-label mb-2 block text-muted-foreground">Search support</span>
+					<input
+						type="search"
+						enterkeyhint="search"
+						placeholder="Try “Americano” or “watch”"
+						bind:value={search}
+						class="control-field min-h-14 w-full border border-border bg-muted px-4 text-foreground placeholder:text-muted-foreground focus:border-[#f0cf4a] focus:outline-none"
+					/>
+				</label>
 			</div>
 		</div>
+	</header>
 
-		<!-- FAQ Section -->
-		<section class="mb-20">
-			{#if filteredFaqs.length > 0}
-				{#each filteredFaqs as cat, catIdx}
-					<div class="mb-10 animate-fade-in">
-						<h3 class="mb-4 font-display text-lg font-black tracking-normal text-foreground">
-							{cat.category}
-						</h3>
+	<div class="mx-auto max-w-[1200px] px-5 py-16 lg:py-24">
+		<section aria-labelledby="faq-heading">
+			<div class="mb-10 grid gap-5 lg:grid-cols-2 lg:items-end">
+				<div>
+					<h2 id="faq-heading" class="section-heading">Match notes.</h2>
+				</div>
+				<p class="max-w-xl text-sm leading-6 text-muted-foreground lg:justify-self-end">
+					The browser generator and companion app are separate products. Answers below call out
+					which one they refer to.
+				</p>
+			</div>
 
-						<div class="space-y-3">
-							{#each cat.items as item, itemIdx}
-								{@const itemKey = `${catIdx}-${itemIdx}`}
-								<div
-									class="overflow-hidden rounded-xl border border-border bg-card transition-all duration-300"
-								>
-									<button
-										onclick={() => toggleItem(itemKey)}
-										class="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-5 text-left font-display text-base font-semibold text-foreground transition-colors hover:bg-popover"
-									>
-										<span>{item.q}</span>
-										<span
-											class="text-xl text-accent transition-transform duration-300 select-none"
-											style="transform: rotate({openItems[itemKey] ? '45deg' : '0deg'})"
+			{#if filteredFaqs.length}
+				<div class="border-x border-t border-border bg-card">
+					{#each filteredFaqs as category}
+						<div class="grid border-b border-border lg:grid-cols-[15rem_1fr]">
+							<h3
+								class="data-label border-b border-border bg-muted p-5 text-success lg:border-r lg:border-b-0"
+							>
+								{category.category}
+							</h3>
+							<div>
+								{#each category.items as item}
+									<details class="group border-b border-border last:border-b-0">
+										<summary
+											class="flex min-h-16 cursor-pointer list-none items-center justify-between gap-5 px-5 py-4 font-display text-xl font-bold marker:content-none sm:px-7 sm:text-2xl"
 										>
-											+
-										</span>
-									</button>
-
-									{#if openItems[itemKey]}
-										<div
-											transition:slide={{ duration: 250 }}
-											class="border-t border-border/10 px-5 pt-3 pb-5 text-[0.95rem] leading-relaxed text-muted-foreground"
-										>
-											<p>{item.a}</p>
-										</div>
-									{/if}
-								</div>
-							{/each}
+											{item.q}
+											<span
+												aria-hidden="true"
+												class="data-value text-accent-ink transition-transform group-open:rotate-45"
+												><Icons name="plus" size={20} /></span
+											>
+										</summary>
+										<p class="max-w-3xl px-5 pb-6 text-sm leading-7 text-muted-foreground sm:px-7">
+											{item.a}
+										</p>
+									</details>
+								{/each}
+							</div>
 						</div>
-					</div>
-				{/each}
+					{/each}
+				</div>
 			{:else}
-				<div class="animate-fade-in py-12 text-center">
-					<p class="text-lg text-muted-foreground">
-						No results found for "{search}"
+				<div class="border border-border bg-card p-8">
+					<p class="font-display text-2xl font-bold">No notes match “{search}”.</p>
+					<p class="mt-2 text-sm text-muted-foreground">
+						Try a broader search or contact us below.
 					</p>
 				</div>
 			{/if}
 		</section>
 
-		<!-- Contact Section -->
-		<section class="animate-fade-in-up">
-			<div class="overflow-hidden rounded-card border border-border bg-card shadow-sm">
-				<div class="grid md:grid-cols-2">
-					<!-- Contact Info -->
-					<div class="flex flex-col justify-between bg-popover/40 p-8 md:p-10">
-						<div>
-							<h3 class="mb-4 font-display text-3xl font-black text-foreground">
-								Still Need Help?
-							</h3>
-							<p class="mb-10 text-muted-foreground">
-								Our support team is available Monday through Friday to assist you.
-							</p>
-						</div>
-
-						<div class="space-y-8">
-							<div class="flex items-start gap-4">
-								<span class="mt-1 flex items-center text-2xl text-accent"
-									><Icons name="cloud" size={24} /></span
-								>
-								<div>
-									<strong class="mb-1 block font-display text-foreground"> Email Us </strong>
-									<a
-										href="mailto:wiklund.labs@gmail.com"
-										class="inline-flex min-h-[44px] items-center font-semibold text-accent transition-colors hover:text-accent-light"
-									>
-										wiklund.labs@gmail.com
-									</a>
-								</div>
-							</div>
-
-							<div class="flex items-start gap-4">
-								<span class="mt-1 flex items-center text-2xl text-accent"
-									><Icons name="globe" size={24} /></span
-								>
-								<div>
-									<strong class="mb-1 block font-display text-foreground"> Instagram </strong>
-									<a
-										href="https://www.instagram.com/padelcompanion/"
-										target="_blank"
-										rel="noreferrer"
-										class="inline-flex min-h-[44px] items-center font-semibold text-accent transition-colors hover:text-accent-light"
-									>
-										@padelcompanion
-									</a>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- Contact Form -->
-					<form
-						class="border-t border-border p-8 md:border-t-0 md:border-l md:p-10"
-						onsubmit={handleContactSubmit}
+		<section
+			id="contact"
+			class="mt-20 border border-foreground bg-card lg:grid lg:grid-cols-[0.72fr_1.28fr]"
+		>
+			<div
+				id="android-interest"
+				class="scroll-mt-28 rounded-2xl bg-mint p-6 text-foreground sm:p-8 lg:p-10"
+			>
+				<h2 class="font-display text-4xl font-bold sm:text-5xl">Still stuck?</h2>
+				<p class="mt-5 max-w-sm text-sm leading-7 text-muted-foreground">
+					Send the context, format, and what you expected to happen. The form opens your email app,
+					so no message is stored on this site.
+				</p>
+				<p
+					class="mt-5 max-w-sm border-t border-border pt-5 text-sm leading-7 text-muted-foreground"
+				>
+					Looking for Android? Choose <strong class="text-foreground">Android availability</strong>
+					in the form to request beta access.
+				</p>
+				<div class="mt-8 border-t border-border pt-6 text-sm">
+					<a class="underline underline-offset-4" href="mailto:wiklund.labs@gmail.com">
+						wiklund.labs@gmail.com
+					</a>
+					<a
+						class="mt-4 block underline underline-offset-4"
+						href="https://www.instagram.com/padelcompanion/"
+						target="_blank"
+						rel="noreferrer"
 					>
-						<h3 class="mb-6 font-display text-2xl font-black text-foreground">Send us a Message</h3>
-
-						<div class="space-y-4">
-							<div>
-								<label
-									for="contact-name"
-									class="mb-2 block text-xs font-bold tracking-wider text-muted-foreground uppercase"
-								>
-									Name
-								</label>
-								<input
-									id="contact-name"
-									type="text"
-									autocomplete="name"
-									enterkeyhint="next"
-									required
-									bind:value={contactName}
-									placeholder="Your name"
-									class="w-full rounded-xl border border-border bg-popover px-4 py-3 text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
-								/>
-							</div>
-
-							<div>
-								<label
-									for="contact-email"
-									class="mb-2 block text-xs font-bold tracking-wider text-muted-foreground uppercase"
-								>
-									Email
-								</label>
-								<input
-									id="contact-email"
-									type="email"
-									inputmode="email"
-									autocomplete="email"
-									enterkeyhint="next"
-									required
-									bind:value={contactEmail}
-									placeholder="your@email.com"
-									class="w-full rounded-xl border border-border bg-popover px-4 py-3 text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
-								/>
-							</div>
-
-							<div>
-								<span
-									id="contact-subject-label"
-									class="mb-2 block text-xs font-bold tracking-wider text-muted-foreground uppercase"
-								>
-									Subject
-								</span>
-								<Select.Root type="single" bind:value={contactSubject} required>
-									<Select.Trigger
-										class="flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-popover px-4 py-3 text-foreground transition-colors focus:border-accent focus:outline-none"
-										aria-labelledby="contact-subject-label"
-									>
-										{SUBJECT_OPTIONS.find((o) => o.value === contactSubject)?.label ??
-											'Select a topic'}
-										<svg
-											width="16"
-											height="16"
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg
-										>
-									</Select.Trigger>
-									<Select.Portal>
-										<Select.Content
-											class="z-[1001] min-w-[var(--bits-select-anchor-width)] rounded-xl border border-border bg-popover p-1 shadow-md"
-											sideOffset={4}
-										>
-											<Select.Viewport>
-												{#each SUBJECT_OPTIONS as o}
-													<Select.Item
-														value={o.value}
-														label={o.label}
-														class="cursor-pointer rounded-lg px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-accent/10"
-													>
-														{o.label}
-													</Select.Item>
-												{/each}
-											</Select.Viewport>
-										</Select.Content>
-									</Select.Portal>
-								</Select.Root>
-							</div>
-
-							<div>
-								<label
-									for="contact-message"
-									class="mb-2 block text-xs font-bold tracking-wider text-muted-foreground uppercase"
-								>
-									Message
-								</label>
-								<textarea
-									id="contact-message"
-									rows="4"
-									enterkeyhint="send"
-									required
-									bind:value={contactMessage}
-									placeholder="How can we help?"
-									class="w-full resize-none rounded-xl border border-border bg-popover px-4 py-3 text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
-								></textarea>
-							</div>
-
-							<button
-								type="submit"
-								class="hover-glow w-full cursor-pointer rounded-xl border-0 bg-accent py-3.5 font-bold text-white shadow-md transition-all hover:bg-accent-dark"
-							>
-								Send Message
-							</button>
-						</div>
-					</form>
+						@padelcompanion
+					</a>
 				</div>
 			</div>
+
+			<form class="grid gap-5 p-6 sm:grid-cols-2 sm:p-8 lg:p-10" onsubmit={handleContactSubmit}>
+				<label class="block">
+					<span class="data-label mb-2 block text-muted-foreground">Name</span>
+					<input
+						required
+						autocomplete="name"
+						bind:value={contactName}
+						class="control-field min-h-12 w-full border border-border bg-background px-4 focus:border-accent focus:outline-none"
+					/>
+				</label>
+				<label class="block">
+					<span class="data-label mb-2 block text-muted-foreground">Email</span>
+					<input
+						required
+						type="email"
+						autocomplete="email"
+						bind:value={contactEmail}
+						class="control-field min-h-12 w-full border border-border bg-background px-4 focus:border-accent focus:outline-none"
+					/>
+				</label>
+				<label class="block sm:col-span-2">
+					<span class="data-label mb-2 block text-muted-foreground">Subject</span>
+					<select
+						bind:value={contactSubject}
+						class="control-field min-h-12 w-full border border-border bg-background px-4 focus:border-accent focus:outline-none"
+					>
+						<option>General inquiry</option>
+						<option>Bug report</option>
+						<option>Feature request</option>
+						<option>Android availability</option>
+					</select>
+				</label>
+				<label class="block sm:col-span-2">
+					<span class="data-label mb-2 block text-muted-foreground">Message</span>
+					<textarea
+						required
+						rows="6"
+						bind:value={contactMessage}
+						class="control-field w-full resize-y border border-border bg-background p-4 focus:border-accent focus:outline-none"
+					></textarea>
+				</label>
+				<button
+					type="submit"
+					class="control-button control-primary data-label min-h-14 bg-accent px-5 text-accent-foreground hover:bg-warning hover:text-warning-ink sm:col-span-2"
+				>
+					Open email with message <Icons name="arrow-right" size={16} />
+				</button>
+			</form>
 		</section>
 	</div>
-</main>
+</div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import { Select, Switch } from 'bits-ui';
 	import HelpButton from './HelpButton.svelte';
 	import {
@@ -77,18 +78,28 @@
 	};
 
 	let isTeamMex = $derived(config.format === 'teamMexicano');
+	let isTeam = $derived(config.format === 'team' || isTeamMex);
 	let baseFormat = $derived(
 		isTeamMex ? 'mexicano' : config.format === 'team' ? 'americano' : config.format
 	);
 	let isMexicano = $derived(config.format === 'mexicano' || config.format === 'teamMexicano');
-	let effectiveMaxCourts = $derived(Math.max(1, Math.floor(playerCount / 4)));
+	let effectiveMaxCourts = $derived(Math.max(1, Math.floor(playerCount / (isTeam ? 2 : 4))));
 
 	function handleFormatChange(f: any) {
 		onChange('format', f);
 	}
 
 	function toggleTeamMexicano() {
-		onChange('format', config.format === 'mexicano' ? 'teamMexicano' : 'mexicano');
+		onChange(
+			'format',
+			baseFormat === 'mexicano'
+				? isTeam
+					? 'mexicano'
+					: 'teamMexicano'
+				: isTeam
+					? 'americano'
+					: 'team'
+		);
 	}
 
 	function handleNumberChange(
@@ -112,7 +123,7 @@
 	<!-- Format Selector -->
 	<div>
 		<div class="mb-3 flex items-center gap-2">
-			<h4 class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">Format</h4>
+			<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">Format</h4>
 			<HelpButton
 				title={CONFIG_OPTIONS.format.find((o) => o.value === config.format)?.help.title || 'Format'}
 				content={CONFIG_OPTIONS.format.find((o) => o.value === config.format)?.help.content || ''}
@@ -125,14 +136,16 @@
 				{@const isActive = baseFormat === f}
 				<button
 					type="button"
-					class="group relative overflow-hidden rounded-2xl border px-4 py-3 text-left transition-all duration-300 {isActive
-						? 'border-accent bg-accent text-accent-foreground shadow-lg shadow-accent/15'
-						: 'border-white/5 bg-black/20 text-muted-foreground hover:border-white/10 hover:text-white'}"
+					class="group relative min-h-16 overflow-hidden rounded-xl border px-4 py-3 text-left transition-colors {isActive
+						? 'border-accent bg-accent text-accent-foreground'
+						: 'border-border bg-card text-muted-foreground hover:border-foreground hover:text-foreground'}"
+					aria-label={opt.label}
+					aria-pressed={isActive}
 					onclick={() => handleFormatChange(f)}
 				>
 					<div class="font-display text-sm font-bold tracking-tight">{opt.label}</div>
 					<div
-						class="mt-0.5 font-sans text-[11px] opacity-70 transition-opacity group-hover:opacity-100"
+						class="mt-0.5 font-sans text-xs opacity-70 transition-opacity group-hover:opacity-100"
 					>
 						{opt.desc}
 					</div>
@@ -144,23 +157,21 @@
 	<!-- Game Settings -->
 	<div>
 		<div class="mb-3 flex items-center gap-2">
-			<h4 class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">
-				Game Settings
-			</h4>
+			<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">Game Settings</h4>
 		</div>
 
-		<div class="space-y-4 rounded-2xl border border-white/5 bg-black/20 p-4 shadow-xl">
-			{#if baseFormat === 'mexicano'}
-				<div class="flex items-center justify-between border-b border-white/5 py-1 pb-3">
+		<div class="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
+			{#if baseFormat === 'mexicano' || baseFormat === 'americano'}
+				<div class="flex items-center justify-between border-b border-border py-1 pb-3">
 					<div>
-						<span class="text-sm font-bold text-white">Team Mode</span>
-						<div class="text-[11px] text-muted-foreground">Fixed teams</div>
+						<span class="text-sm font-bold text-foreground">Team Mode</span>
+						<div class="text-xs text-muted-foreground">Fixed teams</div>
 					</div>
 					<Switch.Root
-						checked={isTeamMex}
+						checked={isTeam}
 						onCheckedChange={toggleTeamMexicano}
-						aria-label="Team Mexicano"
-						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-white/10 data-[state=unchecked]:bg-white/[0.04]"
+						aria-label={baseFormat === 'mexicano' ? 'Team Mexicano' : 'Team Americano'}
+						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-card"
 					>
 						<Switch.Thumb
 							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-white shadow-lg transition-transform duration-300 data-[state=checked]:translate-x-5"
@@ -170,28 +181,31 @@
 			{/if}
 
 			<!-- Courts -->
-			<div class="flex items-center justify-between border-b border-white/5 py-1 pb-3">
+			<div class="flex items-center justify-between border-b border-border py-1 pb-3">
 				<div>
-					<span class="text-sm font-bold text-white">Courts</span>
-					<div class="text-[11px] text-muted-foreground">
-						Simultaneous courts ({playerCount} players ready)
+					<span class="text-sm font-bold text-foreground">Courts</span>
+					<div class="text-xs text-muted-foreground">
+						Simultaneous courts ({playerCount}
+						{isTeam ? 'teams' : 'players'} ready)
 					</div>
 				</div>
-				<div class="flex items-center overflow-hidden rounded-xl border border-white/5 bg-black/30">
+				<div class="flex items-center overflow-hidden border border-border bg-card">
 					<button
 						type="button"
-						class="flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+						aria-label="Decrease courts"
 						disabled={config.courts <= 1}
 						onclick={() => handleNumberChange('courts', config.courts - 1, 1, effectiveMaxCourts)}
 					>
 						−
 					</button>
-					<div class="w-9 text-center font-display text-sm font-bold text-white">
+					<div class="data-value w-9 text-center text-sm font-bold text-foreground">
 						{config.courts}
 					</div>
 					<button
 						type="button"
-						class="flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+						aria-label="Increase courts"
 						disabled={config.courts >= effectiveMaxCourts}
 						onclick={() => handleNumberChange('courts', config.courts + 1, 1, effectiveMaxCourts)}
 					>
@@ -201,10 +215,12 @@
 			</div>
 
 			<!-- Scoring Mode -->
-			<div class="flex items-center justify-between border-b border-white/5 py-1 pb-3">
+			<div
+				class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
+			>
 				<div>
-					<span class="text-sm font-bold text-white">Scoring</span>
-					<div class="text-[11px] text-muted-foreground">Win condition</div>
+					<span class="text-sm font-bold text-foreground">Scoring</span>
+					<div class="text-xs text-muted-foreground">Win condition</div>
 				</div>
 				<Select.Root
 					type="single"
@@ -223,14 +239,18 @@
 					}}
 				>
 					<Select.Trigger
-						class="flex min-h-[44px] min-w-[120px] cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3 py-2 font-sans text-xs font-bold text-white outline-none focus:border-accent focus:outline-none"
+						class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 					>
-						{CONFIG_OPTIONS.scoringMode.find((o) => o.value === config.scoringMode)?.label}
-						<span class="ml-2 text-[10px] text-white/50">▼</span>
+						<span class="min-w-0 truncate"
+							>{CONFIG_OPTIONS.scoringMode.find((o) => o.value === config.scoringMode)?.label}</span
+						>
+						<span class="shrink-0 text-xs text-muted-foreground"
+							><Icons name="chevron-down" size={16} /></span
+						>
 					</Select.Trigger>
 					<Select.Portal>
 						<Select.Content
-							class="z-[1001] min-w-[140px] rounded-xl border border-white/10 bg-[#1c1c1e] p-1 font-sans text-sm shadow-2xl"
+							class="control-menu z-[1001] min-w-[140px] rounded-xl border border-border bg-popover p-1 font-sans text-sm text-popover-foreground shadow-lg"
 							sideOffset={4}
 						>
 							<Select.Viewport>
@@ -238,7 +258,7 @@
 									<Select.Item
 										value={o.value}
 										label={o.label}
-										class="cursor-pointer rounded-lg px-3 py-2 text-white transition-colors outline-none data-[highlighted]:bg-white/10"
+										class="control-option min-h-11 cursor-pointer px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-muted"
 									>
 										{o.label}
 									</Select.Item>
@@ -252,15 +272,15 @@
 			<!-- Points stepper -->
 			<div class="flex items-center justify-between py-1">
 				<div>
-					<span class="text-sm font-bold text-white">{getPointsLabel()}</span>
-					<div class="text-[11px] text-muted-foreground">
+					<span class="text-sm font-bold text-foreground">{getPointsLabel()}</span>
+					<div class="text-xs text-muted-foreground">
 						{config.scoringMode === 'time' ? 'Duration (min)' : 'Target score'}
 					</div>
 				</div>
-				<div class="flex items-center overflow-hidden rounded-xl border border-white/5 bg-black/30">
+				<div class="flex items-center overflow-hidden border border-border bg-card">
 					<button
 						type="button"
-						class="flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
 						disabled={config.pointsPerMatch <= 4}
 						onclick={() =>
 							handleNumberChange(
@@ -272,12 +292,12 @@
 					>
 						−
 					</button>
-					<div class="w-9 text-center font-display text-sm font-bold text-white">
+					<div class="data-value w-9 text-center text-sm font-bold text-foreground">
 						{config.pointsPerMatch}
 					</div>
 					<button
 						type="button"
-						class="flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
 						disabled={config.pointsPerMatch >= 50}
 						onclick={() =>
 							handleNumberChange(
@@ -298,17 +318,19 @@
 	{#if isMexicano}
 		<div>
 			<div class="mb-3 flex items-center gap-2">
-				<h4 class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">
+				<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
 					Advanced Matchup Logic
 				</h4>
 			</div>
 
-			<div class="space-y-4 rounded-2xl border border-white/5 bg-black/20 p-4 shadow-xl">
+			<div class="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
 				<!-- Partner Repeats -->
-				<div class="flex items-center justify-between border-b border-white/5 py-1 pb-3">
+				<div
+					class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
+				>
 					<div>
-						<span class="text-sm font-bold text-white">Partner Repeats</span>
-						<div class="text-[11px] text-muted-foreground">Max same pair plays</div>
+						<span class="text-sm font-bold text-foreground">Partner Repeats</span>
+						<div class="text-xs text-muted-foreground">Max same pair plays</div>
 					</div>
 					<Select.Root
 						type="single"
@@ -316,14 +338,18 @@
 						onValueChange={(v) => onChange('maxRepeats', parseInt(v))}
 					>
 						<Select.Trigger
-							class="flex min-h-[44px] min-w-[120px] cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3 py-2 font-sans text-xs font-bold text-white outline-none focus:border-accent focus:outline-none"
+							class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 						>
-							{CONFIG_OPTIONS.maxRepeats.find((o) => o.value === config.maxRepeats)?.label}
-							<span class="ml-2 text-[10px] text-white/50">▼</span>
+							<span class="min-w-0 truncate"
+								>{CONFIG_OPTIONS.maxRepeats.find((o) => o.value === config.maxRepeats)?.label}</span
+							>
+							<span class="shrink-0 text-xs text-muted-foreground"
+								><Icons name="chevron-down" size={16} /></span
+							>
 						</Select.Trigger>
 						<Select.Portal>
 							<Select.Content
-								class="z-[1001] min-w-[140px] rounded-xl border border-white/10 bg-[#1c1c1e] p-1 font-sans text-sm shadow-2xl"
+								class="control-menu z-[1001] min-w-[140px] rounded-xl border border-border bg-popover p-1 font-sans text-sm text-popover-foreground shadow-lg"
 								sideOffset={4}
 							>
 								<Select.Viewport>
@@ -331,7 +357,7 @@
 										<Select.Item
 											value={o.value.toString()}
 											label={o.label}
-											class="cursor-pointer rounded-lg px-3 py-2 text-white transition-colors outline-none data-[highlighted]:bg-white/10"
+											class="control-option min-h-11 cursor-pointer px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-muted"
 										>
 											{o.label}
 										</Select.Item>
@@ -343,10 +369,12 @@
 				</div>
 
 				<!-- Pairing Style -->
-				<div class="flex items-center justify-between border-b border-white/5 py-1 pb-3">
+				<div
+					class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
+				>
 					<div>
-						<span class="text-sm font-bold text-white">Pairing Style</span>
-						<div class="text-[11px] text-muted-foreground">Matchup logic</div>
+						<span class="text-sm font-bold text-foreground">Pairing Style</span>
+						<div class="text-xs text-muted-foreground">Matchup logic</div>
 					</div>
 					<Select.Root
 						type="single"
@@ -354,15 +382,19 @@
 						onValueChange={(v) => onChange('pairingStrategy', v)}
 					>
 						<Select.Trigger
-							class="flex min-h-[44px] min-w-[120px] cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3 py-2 font-sans text-xs font-bold text-white outline-none focus:border-accent focus:outline-none"
+							class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 						>
-							{CONFIG_OPTIONS.pairingStrategy.find((o) => o.value === config.pairingStrategy)
-								?.label}
-							<span class="ml-2 text-[10px] text-white/50">▼</span>
+							<span class="min-w-0 truncate"
+								>{CONFIG_OPTIONS.pairingStrategy.find((o) => o.value === config.pairingStrategy)
+									?.label}</span
+							>
+							<span class="shrink-0 text-xs text-muted-foreground"
+								><Icons name="chevron-down" size={16} /></span
+							>
 						</Select.Trigger>
 						<Select.Portal>
 							<Select.Content
-								class="z-[1001] min-w-[140px] rounded-xl border border-white/10 bg-[#1c1c1e] p-1 font-sans text-sm shadow-2xl"
+								class="control-menu z-[1001] min-w-[140px] rounded-xl border border-border bg-popover p-1 font-sans text-sm text-popover-foreground shadow-lg"
 								sideOffset={4}
 							>
 								<Select.Viewport>
@@ -370,7 +402,7 @@
 										<Select.Item
 											value={o.value}
 											label={o.label}
-											class="cursor-pointer rounded-lg px-3 py-2 text-white transition-colors outline-none data-[highlighted]:bg-white/10"
+											class="control-option min-h-11 cursor-pointer px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-muted"
 										>
 											{o.label}
 										</Select.Item>
@@ -384,15 +416,15 @@
 				<!-- Strict Pattern -->
 				<div class="flex items-center justify-between py-1">
 					<div>
-						<span class="text-sm font-bold text-white">Strict Pattern</span>
-						<div class="text-[11px] text-muted-foreground">Force pattern pairings</div>
+						<span class="text-sm font-bold text-foreground">Strict Pattern</span>
+						<div class="text-xs text-muted-foreground">Force pattern pairings</div>
 					</div>
 					<Switch.Root
 						checked={config.strictStrategy && config.pairingStrategy !== 'optimal'}
 						disabled={config.pairingStrategy === 'optimal'}
 						onCheckedChange={(v) => onChange('strictStrategy', v)}
 						aria-label="Strict Pattern"
-						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[disabled]:cursor-not-allowed data-[disabled]:border-white/5 data-[disabled]:bg-black/10 data-[disabled]:opacity-30 data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-white/10 data-[state=unchecked]:bg-white/[0.04]"
+						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[disabled]:cursor-not-allowed data-[disabled]:border-border data-[disabled]:bg-muted data-[disabled]:opacity-30 data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-card"
 					>
 						<Switch.Thumb
 							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-white shadow-lg transition-transform duration-300 data-[state=checked]:translate-x-5"
@@ -406,18 +438,19 @@
 	<!-- Court Display Settings -->
 	<div>
 		<div class="mb-3 flex items-center gap-2">
-			<h4 class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">Display</h4>
+			<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">Display</h4>
 		</div>
 
-		<div class="space-y-4 rounded-2xl border border-white/5 bg-black/20 p-4 shadow-xl">
+		<div class="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
 			<div
-				class="flex items-center justify-between py-1 {config.courtFormat === 'custom'
-					? 'border-b border-white/5 pb-3'
+				class="flex items-center justify-between py-1 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3 {config.courtFormat ===
+				'custom'
+					? 'border-b border-border pb-3'
 					: ''}"
 			>
 				<div>
-					<span class="text-sm font-bold text-white">Court Names</span>
-					<div class="text-[11px] text-muted-foreground">Label format</div>
+					<span class="text-sm font-bold text-foreground">Court Names</span>
+					<div class="text-xs text-muted-foreground">Label format</div>
 				</div>
 				<Select.Root
 					type="single"
@@ -425,14 +458,18 @@
 					onValueChange={(v) => onChange('courtFormat', v as any)}
 				>
 					<Select.Trigger
-						class="flex min-h-[44px] min-w-[120px] cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3 py-2 font-sans text-xs font-bold text-white outline-none focus:border-accent focus:outline-none"
+						class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 					>
-						{CONFIG_OPTIONS.courtFormat.find((o) => o.value === config.courtFormat)?.label}
-						<span class="ml-2 text-[10px] text-white/50">▼</span>
+						<span class="min-w-0 truncate"
+							>{CONFIG_OPTIONS.courtFormat.find((o) => o.value === config.courtFormat)?.label}</span
+						>
+						<span class="shrink-0 text-xs text-muted-foreground"
+							><Icons name="chevron-down" size={16} /></span
+						>
 					</Select.Trigger>
 					<Select.Portal>
 						<Select.Content
-							class="z-[1001] min-w-[140px] rounded-xl border border-white/10 bg-[#1c1c1e] p-1 font-sans text-sm shadow-2xl"
+							class="control-menu z-[1001] min-w-[140px] rounded-xl border border-border bg-popover p-1 font-sans text-sm text-popover-foreground shadow-lg"
 							sideOffset={4}
 						>
 							<Select.Viewport>
@@ -440,7 +477,7 @@
 									<Select.Item
 										value={o.value}
 										label={o.label}
-										class="cursor-pointer rounded-lg px-3 py-2 text-white transition-colors outline-none data-[highlighted]:bg-white/10"
+										class="control-option min-h-11 cursor-pointer px-3 py-2 text-foreground transition-colors outline-none data-[highlighted]:bg-muted"
 									>
 										{o.label}
 									</Select.Item>
@@ -456,7 +493,8 @@
 					{#each Array.from({ length: config.courts }) as _, i}
 						<input
 							type="text"
-							class="min-h-[44px] rounded-xl border border-white/5 bg-black/30 px-3.5 py-2.5 font-sans text-sm text-white transition-colors placeholder:text-muted-foreground/30 focus:border-accent focus:outline-none"
+							aria-label={`Custom name for court ${i + 1}`}
+							class="control-field min-h-12 border border-border bg-card px-3.5 py-2.5 font-sans text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
 							placeholder={`Court ${i + 1}...`}
 							value={config.customCourtNames[i] || ''}
 							oninput={(e) => {

@@ -150,12 +150,12 @@ export async function shareTournamentData(): Promise<boolean> {
 /**
  * Copy leaderboard to clipboard.
  */
-export async function copyLeaderboardToClipboard(): Promise<boolean> {
-	const lines = globalState.leaderboard.map((p, i) => `${i + 1}. ${p.name}: ${p.points || 0} pts`);
+export async function copyLeaderboardToClipboard(
+	state: Pick<TournamentState, 'leaderboard' | 'tournamentName'>
+): Promise<boolean> {
+	const lines = state.leaderboard.map((p, i) => `${i + 1}. ${p.name}: ${p.points || 0} pts`);
 
-	const text = `${globalState.tournamentName || 'Tournament'}\n${'='.repeat(
-		20
-	)}\n${lines.join('\n')}`;
+	const text = `${state.tournamentName || 'Tournament'}\n${'='.repeat(20)}\n${lines.join('\n')}`;
 
 	try {
 		await navigator.clipboard.writeText(text);

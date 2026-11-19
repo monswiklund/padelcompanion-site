@@ -2,6 +2,7 @@
 	import Icons from '$lib/components/Icons.svelte';
 	import PlayerMatchHistory from './PlayerMatchHistory.svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
+	import { rankDivisionTeams } from '$lib/tournament/scoring/playerStats';
 	import { copyLeaderboardToClipboard } from '$lib/tournament/ui/setup/exportShare';
 	import { showToast, cn } from '$lib/shared/utils';
 
@@ -44,52 +45,40 @@
 
 	// Sort and process standings
 	const processedLeaderboard = $derived.by(() => {
-		const standings = [...leaderboard].sort((a, b) => {
-			if (isDivision) {
-				const mpA = (a as any).matchPoints || 0;
-				const mpB = (b as any).matchPoints || 0;
-				if (mpB !== mpA) return mpB - mpA;
-				if (tiebreaker === 'difference') {
-					const diffA = (a.points || 0) - (a.pointsLost || 0);
-					const diffB = (b.points || 0) - (b.pointsLost || 0);
-					if (diffB !== diffA) return diffB - diffA;
-				} else if (tiebreaker === 'most_won') {
-					if ((b.points || 0) !== (a.points || 0)) return (b.points || 0) - (a.points || 0);
-				}
-				return (b.wins || 0) - (a.wins || 0);
-			}
-
-			switch (rankingCriteria) {
-				case 'wins':
-					if (b.wins !== a.wins) return b.wins - a.wins;
-					if (b.points !== a.points) return b.points - a.points;
-					return b.points - (b.pointsLost || 0) - (a.points - (a.pointsLost || 0));
-				case 'winRatio': {
-					const aRate = a.played > 0 ? a.wins / a.played : 0;
-					const bRate = b.played > 0 ? b.wins / b.played : 0;
-					if (Math.abs(bRate - aRate) > 0.001) return bRate - aRate;
-					return b.points - a.points;
-				}
-				case 'pointRatio': {
-					const aTotal = a.points + (a.pointsLost || 0);
-					const bTotal = b.points + (b.pointsLost || 0);
-					const aPRate = aTotal > 0 ? a.points / aTotal : 0;
-					const bPRate = bTotal > 0 ? b.points / bTotal : 0;
-					if (Math.abs(bPRate - aPRate) > 0.001) return bPRate - aPRate;
-					return b.points - a.points;
-				}
-				case 'points':
-				default:
-					if (b.points !== a.points) return b.points - a.points;
-					if (b.wins !== a.wins) return b.wins - a.wins;
-					return b.points - (b.pointsLost || 0) - (a.points - (a.pointsLost || 0));
-			}
-		});
-
-		const withRanks = standings.map((p, idx) => ({
-			...p,
-			currentRank: idx + 1
-		}));
+		const withRanks = isDivision
+			? rankDivisionTeams(leaderboard, tiebreaker)
+			: [...leaderboard]
+					.sort((a, b) => {
+						switch (rankingCriteria) {
+							case 'wins':
+								if (b.wins !== a.wins) return b.wins - a.wins;
+								if (b.points !== a.points) return b.points - a.points;
+								return b.points - (b.pointsLost || 0) - (a.points - (a.pointsLost || 0));
+							case 'winRatio': {
+								const aRate = a.played > 0 ? a.wins / a.played : 0;
+								const bRate = b.played > 0 ? b.wins / b.played : 0;
+								if (Math.abs(bRate - aRate) > 0.001) return bRate - aRate;
+								return b.points - a.points;
+							}
+							case 'pointRatio': {
+								const aTotal = a.points + (a.pointsLost || 0);
+								const bTotal = b.points + (b.pointsLost || 0);
+								const aPRate = aTotal > 0 ? a.points / aTotal : 0;
+								const bPRate = bTotal > 0 ? b.points / bTotal : 0;
+								if (Math.abs(bPRate - aPRate) > 0.001) return bPRate - aPRate;
+								return b.points - a.points;
+							}
+							case 'points':
+							default:
+								if (b.points !== a.points) return b.points - a.points;
+								if (b.wins !== a.wins) return b.wins - a.wins;
+								return b.points - (b.pointsLost || 0) - (a.points - (a.pointsLost || 0));
+						}
+					})
+					.map((p, idx) => ({
+						...p,
+						currentRank: idx + 1
+					}));
 
 		let list = withRanks;
 		if (hideLeaderboard) {
@@ -134,14 +123,14 @@
 
 	function getRankClass(rank: number) {
 		if (hideLeaderboard) return '';
-		if (rank === 1) return 'bg-gradient-to-r from-[#FFD700]/5 to-transparent';
-		if (rank === 2) return 'bg-gradient-to-r from-foreground/5 to-transparent';
-		if (rank === 3) return 'bg-gradient-to-r from-[#FF9500]/5 to-transparent';
+		if (rank === 1) return 'bg-mint/40';
+		if (rank === 2) return 'bg-muted';
+		if (rank === 3) return 'bg-peach/40';
 		return '';
 	}
 
 	async function handleShare() {
-		const success = await copyLeaderboardToClipboard();
+		const success = await copyLeaderboardToClipboard(ts);
 		if (success) {
 			showToast('Leaderboard copied to clipboard!', 'success');
 		} else {
@@ -166,23 +155,23 @@
 
 	<div class="overflow-hidden rounded-card">
 		<!-- Header with controls -->
-		<div class="space-y-8 border-b border-border p-6 md:p-8">
-			<div class="flex flex-col items-end justify-between gap-6 xl:flex-row">
+		<div class="space-y-4 border-b border-border p-4 sm:p-6">
+			<div class="flex flex-col items-start justify-between gap-4 xl:flex-row">
 				<div class="space-y-2">
-					<h3
-						class="font-display text-3xl leading-none font-black tracking-normal text-foreground md:text-4xl"
-					>
+					<h3 class="text-2xl leading-tight font-semibold text-foreground">
 						{isPlayoffs ? 'Group Stage Standings' : 'Live Standings'}
 					</h3>
 					<div class="flex items-center gap-4">
 						<div class="h-px w-10 bg-border"></div>
-						<p class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-							Live Data
+						<p class="text-xs font-semibold tracking-normal text-muted-foreground">
+							{hideLeaderboard
+								? 'Scores are hidden — use the eye button to reveal them.'
+								: 'Updated after each round'}
 						</p>
 					</div>
 				</div>
 
-				<div class="flex w-full flex-col items-center gap-6 sm:flex-row xl:w-auto">
+				<div class="flex w-full flex-wrap items-center gap-3 xl:w-auto">
 					<!-- Ranking Criteria -->
 					<div class="flex w-full rounded-xl border border-border bg-secondary p-1 sm:w-auto">
 						{#each [{ id: 'points', label: 'Points' }, { id: 'wins', label: 'Wins' }, { id: 'winRatio', label: 'Win%' }, { id: 'pointRatio', label: 'Pts%' }] as tab}
@@ -191,9 +180,9 @@
 								onclick={() => tournament.updateField('rankingCriteria', tab.id)}
 								style="min-width: 44px;"
 								class={cn(
-									'min-h-[44px] flex-1 rounded-lg px-5 py-2.5 text-xs font-black tracking-wider uppercase transition-all',
+									'min-h-[44px] flex-1 rounded-lg px-3 py-2.5 text-xs font-semibold tracking-normal  transition-all',
 									rankingCriteria === tab.id
-										? 'bg-foreground text-background shadow-sm shadow-foreground/5'
+										? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
 										: 'text-muted-foreground hover:text-foreground'
 								)}
 							>
@@ -210,11 +199,12 @@
 								'flex h-[44px] w-[44px] items-center justify-center rounded-lg p-3 transition-all',
 								!hideLeaderboard
 									? 'bg-accent text-accent-foreground'
-									: 'text-foreground/20 hover:text-foreground'
+									: 'text-muted-foreground hover:text-foreground'
 							)}
 							onclick={() => tournament.updateField('hideLeaderboard', !hideLeaderboard)}
 							title="Toggle Scores"
 							aria-label="Toggle scores"
+							aria-pressed={!hideLeaderboard}
 						>
 							<Icons name="eye" size={16} />
 						</button>
@@ -224,7 +214,7 @@
 								'flex h-[44px] w-[44px] items-center justify-center rounded-lg p-3 transition-all',
 								showPositionChanges
 									? 'bg-accent text-accent-foreground'
-									: 'text-foreground/20 hover:text-foreground'
+									: 'text-muted-foreground hover:text-foreground'
 							)}
 							onclick={() => tournament.updateField('showPositionChanges', !showPositionChanges)}
 							title="Toggle Rank History"
@@ -239,21 +229,21 @@
 			<!-- Search Bar -->
 			<div class="group relative">
 				<div
-					class="absolute top-1/2 left-4 -translate-y-1/2 text-muted-foreground/50 transition-colors group-focus-within:text-foreground"
+					class="absolute top-1/2 left-4 -translate-y-1/2 text-muted-foreground transition-colors group-focus-within:text-foreground"
 				>
 					<Icons name="search" size={20} />
 				</div>
 				<input
 					type="search"
 					enterkeyhint="search"
-					class="w-full rounded-xl border border-border bg-secondary py-3.5 pr-12 pl-12 text-sm font-semibold tracking-wider text-foreground transition-all placeholder:text-muted-foreground focus:border-accent focus:bg-secondary/80 focus:outline-none"
+					class="control-field control-search w-full rounded-xl border border-border bg-secondary py-3.5 pr-12 pl-12 text-base font-semibold tracking-normal text-foreground transition-all placeholder:text-muted-foreground focus:border-accent focus:bg-secondary/80 focus:outline-none"
 					placeholder="Search players..."
 					bind:value={searchQuery}
 				/>
 				{#if searchQuery}
 					<button
 						type="button"
-						class="absolute top-1/2 right-2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
+						class="control-button control-ghost control-icon absolute top-1/2 right-2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
 						onclick={() => (searchQuery = '')}
 					>
 						<Icons name="x" size={18} />
@@ -282,9 +272,7 @@
 						.map((divName) => ({ name: divName, players: divGroups.get(divName)! }));
 				})() as division}
 					<div class="space-y-6">
-						<h4
-							class="pl-2 font-display text-sm font-black tracking-wider text-foreground uppercase"
-						>
+						<h4 class="pl-2 font-display text-sm font-semibold tracking-normal text-foreground">
 							Division {division.name}
 						</h4>
 						<div class="overflow-hidden rounded-card border border-border bg-foreground/[0.02]">
@@ -292,23 +280,23 @@
 								<thead>
 									<tr class="border-b border-border bg-foreground/[0.03]">
 										<th
-											class="w-16 py-5 text-center text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+											class="w-16 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 											>Rank</th
 										>
 										<th
-											class="py-5 text-left text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+											class="py-5 text-left text-xs font-semibold tracking-normal text-muted-foreground"
 											>Team</th
 										>
 										<th
-											class="w-12 py-5 text-center text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+											class="w-12 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 											>P</th
 										>
 										<th
-											class="w-12 py-5 text-center text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+											class="w-12 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 											>W</th
 										>
 										<th
-											class="w-12 py-5 text-center text-[11px] font-black tracking-wider text-accent uppercase"
+											class="w-12 py-5 text-center text-xs font-semibold tracking-normal text-accent-ink"
 											>MP</th
 										>
 									</tr>
@@ -316,7 +304,7 @@
 								<tbody>
 									{#each division.players as player, idx}
 										{@const mp = (player as any).matchPoints || 0}
-										{@const rank = idx + 1}
+										{@const rank = hideLeaderboard ? idx + 1 : player.currentRank}
 										<tr
 											class="group/row cursor-pointer border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.05]"
 											onclick={() => (historyPlayer = { id: player.id, name: player.name })}
@@ -324,9 +312,9 @@
 											<td class="py-5 text-center">
 												<span
 													class={cn(
-														'inline-flex h-8 w-8 items-center justify-center rounded-xl text-[11px] font-black transition-all',
+														'inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-semibold transition-all',
 														rank === 1
-															? 'bg-foreground text-background shadow-sm shadow-foreground/5'
+															? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
 															: 'bg-secondary text-muted-foreground'
 													)}
 												>
@@ -335,18 +323,18 @@
 											</td>
 											<td class="py-5">
 												<span
-													class="text-[11px] font-black tracking-wider text-foreground transition-all group-hover/row:text-accent"
+													class="text-xs font-semibold tracking-normal text-foreground transition-all group-hover/row:text-accent-ink"
 												>
 													{player.name}
 												</span>
 											</td>
-											<td class="py-5 text-center text-[11px] font-black text-foreground/40"
+											<td class="py-5 text-center text-xs font-semibold text-muted-foreground"
 												>{player.played}</td
 											>
-											<td class="py-5 text-center text-[11px] font-black text-foreground/40"
+											<td class="py-5 text-center text-xs font-semibold text-muted-foreground"
 												>{player.wins}</td
 											>
-											<td class="py-5 text-center text-[11px] font-black text-accent">{mp}</td>
+											<td class="py-5 text-center text-xs font-semibold text-accent-ink">{mp}</td>
 										</tr>
 									{/each}
 								</tbody>
@@ -370,27 +358,27 @@
 							<thead>
 								<tr class="border-b border-border bg-foreground/[0.03]">
 									<th
-										class="w-24 py-5 text-center text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+										class="w-24 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 										>Rank</th
 									>
 									<th
-										class="py-5 text-left text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+										class="py-5 text-left text-xs font-semibold tracking-normal text-muted-foreground"
 										>Player</th
 									>
 									<th
-										class="w-20 py-5 text-center text-[11px] font-black tracking-wider text-accent uppercase"
+										class="w-20 py-5 text-center text-xs font-semibold tracking-normal text-accent-ink"
 										>Points</th
 									>
 									<th
-										class="w-16 py-5 text-center text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+										class="w-16 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 										>Wins</th
 									>
 									<th
-										class="w-20 py-5 text-center text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+										class="w-20 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 										>Win%</th
 									>
 									<th
-										class="w-16 py-5 text-center text-[11px] font-black tracking-wider text-muted-foreground uppercase"
+										class="w-16 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 										>Played</th
 									>
 								</tr>
@@ -413,9 +401,9 @@
 											<div class="flex items-center justify-center gap-3">
 												<span
 													class={cn(
-														'inline-flex h-10 w-10 items-center justify-center rounded-lg text-[13px] font-black transition-all',
+														'inline-flex h-10 w-10 items-center justify-center rounded-lg text-[13px] font-semibold transition-all',
 														rank === 1
-															? 'bg-foreground text-background shadow-sm'
+															? 'bg-mint text-foreground shadow-sm'
 															: rank === 2
 																? 'bg-foreground/20 text-foreground'
 																: rank === 3
@@ -428,34 +416,38 @@
 												{#if showPositionChanges && rankChange !== 0}
 													<span
 														class={cn(
-															'text-[11px] font-black',
-															rankChange > 0 ? 'text-[#34C759]' : 'text-[#FF3B30]'
+															'text-xs font-semibold',
+															rankChange > 0 ? 'text-success' : 'text-destructive'
 														)}
 													>
-														{rankChange > 0 ? `▲${rankChange}` : `▼${Math.abs(rankChange)}`}
+														<span class="sr-only">{rankChange > 0 ? 'Up' : 'Down'} </span><Icons
+															name={rankChange > 0 ? 'chevron-up' : 'chevron-down'}
+															size={16}
+															class="inline-block align-middle"
+														/>{Math.abs(rankChange)}
 													</span>
 												{/if}
 											</div>
 										</td>
 										<td class="py-6">
 											<span
-												class="block max-w-[280px] text-xs font-black tracking-normal break-words text-foreground transition-colors group-hover/row:text-accent"
+												class="block max-w-[280px] text-xs font-semibold tracking-normal break-words text-foreground transition-colors group-hover/row:text-accent-ink"
 											>
 												{player.name}
 											</span>
 										</td>
-										<td class="py-4 text-center text-[13px] font-black text-foreground"
+										<td class="py-4 text-center text-[13px] font-semibold text-foreground"
 											>{!hideLeaderboard ? player.points : '-'}</td
 										>
-										<td class="py-4 text-center text-[13px] font-black text-foreground/40"
+										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground"
 											>{!hideLeaderboard ? player.wins : '-'}</td
 										>
-										<td class="py-4 text-center text-[13px] font-black text-foreground/40">
+										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground">
 											{!hideLeaderboard && player.played > 0
 												? `${Math.round((player.wins / player.played) * 100)}%`
 												: '-'}
 										</td>
-										<td class="py-4 text-center text-[13px] font-black text-foreground/40"
+										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground"
 											>{player.played}</td
 										>
 									</tr>
@@ -469,21 +461,19 @@
 
 		<!-- Footer -->
 		<div
-			class="flex flex-col items-center justify-between gap-10 border-t border-border bg-foreground/[0.02] p-10 sm:flex-row"
+			class="flex flex-col items-center justify-between gap-4 border-t border-border bg-muted/40 p-4 sm:flex-row sm:p-6"
 		>
 			<div class="flex items-center gap-10">
 				<div class="flex flex-col gap-1">
-					<span class="text-xs font-black tracking-wider text-foreground/30 uppercase"
-						>Pool Population</span
-					>
-					<span class="font-display text-2xl leading-none font-black text-foreground"
+					<span class="text-xs font-semibold tracking-normal text-muted-foreground">Players</span>
+					<span class="font-display text-2xl leading-none font-semibold text-foreground"
 						>{totalCount} Active</span
 					>
 				</div>
 				{#if !isExpanded && totalCount > 10 && effectiveColumns === 1}
 					<button
 						type="button"
-						class="min-h-[44px] rounded-xl border border-border bg-foreground/5 px-5 py-3 text-xs font-black tracking-wider text-foreground uppercase transition-all hover:bg-foreground/10 active:scale-95"
+						class="control-button control-secondary min-h-[44px] rounded-xl border border-border bg-foreground/5 px-5 py-3 text-xs font-semibold tracking-normal text-foreground transition-all hover:bg-foreground/10 active:scale-95"
 						onclick={() => (isExpanded = true)}
 					>
 						Show All (+{totalCount - 10})
@@ -491,17 +481,17 @@
 				{/if}
 			</div>
 
-			<div class="flex gap-6">
+			<div class="flex gap-2">
 				<button
 					type="button"
-					class="min-h-[44px] px-8 py-4 text-xs font-black tracking-wider text-foreground/45 uppercase transition-all hover:text-foreground"
+					class="control-button control-ghost min-h-[44px] px-4 py-3 text-xs font-semibold tracking-normal text-muted-foreground transition-all hover:text-foreground"
 					onclick={handleShare}
 				>
 					Share Results
 				</button>
 				<button
 					type="button"
-					class="min-h-[44px] rounded-xl bg-foreground px-8 py-4 text-xs font-black tracking-wider text-background uppercase shadow-sm transition-all active:scale-95"
+					class="control-button control-primary min-h-[44px] rounded-xl bg-foreground px-4 py-3 text-xs font-semibold tracking-normal text-background shadow-sm transition-all active:scale-95"
 					onclick={handlePrint}
 				>
 					Print Data

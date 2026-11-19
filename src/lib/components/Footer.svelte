@@ -1,114 +1,52 @@
 <script lang="ts">
+	import { page } from '$app/stores';
 	const year = new Date().getFullYear();
+	const compact = $derived($page.url.pathname.startsWith('/tournament'));
 </script>
 
-<footer class="mt-auto border-t border-border bg-background pt-20 pb-12" id="footer">
-	<div class="container mx-auto max-w-[1200px] px-6">
-		<div class="grid grid-cols-1 gap-12 sm:grid-cols-2 md:grid-cols-5">
-			<!-- Info column -->
-			<div class="md:col-span-2">
-				<a
-					href="/"
-					class="mb-6 flex min-h-[44px] min-w-[44px] items-center gap-3 font-display text-xl font-black text-foreground uppercase"
-				>
-					<img
-						src="/assets/app-icon.jpeg"
-						alt="Padel Companion Logo"
-						width="40"
-						height="40"
-						class="h-10 w-10 rounded-xl"
-					/>
-					<span>PADEL<span class="text-accent">COMPANION</span></span>
-				</a>
-				<p class="max-w-sm text-sm leading-relaxed text-muted-foreground">
-					Your digital padel companion. Track scores, view statistics, and organize exciting tournaments directly on your phone or your wrist.
-				</p>
+<footer class="border-t border-border bg-muted/50">
+	<div class="page-shell py-8">
+		{#if !compact}
+			<div class="grid gap-8 pb-8 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
+				<div>
+					<a href="/" class="text-lg font-semibold tracking-tight">Padel Companion</a>
+					<p class="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
+						Less organizing. More time on court.<br />Create rounds, record results and enjoy the
+						game.
+					</p>
+				</div>
+				<div>
+					<h2 class="mb-3 text-sm font-semibold">Play</h2>
+					<div class="grid gap-1 text-sm text-muted-foreground">
+						<a class="w-fit py-2 hover:text-foreground" href="/tournament/generator"
+							>Create a tournament</a
+						><a class="w-fit py-2 hover:text-foreground" href="/tournament/history"
+							>Tournament history</a
+						><a class="w-fit py-2 hover:text-foreground" href="/support/#android-interest"
+							>Android beta access</a
+						>
+					</div>
+				</div>
+				<div>
+					<h2 class="mb-3 text-sm font-semibold">Need a hand?</h2>
+					<div class="grid gap-1 text-sm text-muted-foreground">
+						<a class="w-fit py-2 hover:text-foreground" href="/support">Rules & support</a><a
+							class="w-fit py-2 hover:text-foreground"
+							href="mailto:wiklund.labs@gmail.com">Contact us</a
+						>
+					</div>
+				</div>
 			</div>
-
-			<!-- Appen column -->
-			<div>
-				<h5 class="mb-4 text-xs font-black tracking-wider text-muted-foreground uppercase">
-					App
-				</h5>
-				<ul class="m-0 flex list-none flex-col gap-2.5 p-0">
-					<li>
-						<a href="/#features" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							Features
-						</a>
-					</li>
-					<li>
-						<a href="/#app" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							Pricing
-						</a>
-					</li>
-					<li>
-						<a href="/support" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							FAQ
-						</a>
-					</li>
-				</ul>
-			</div>
-
-			<!-- Turneringar column -->
-			<div>
-				<h5 class="mb-4 text-xs font-black tracking-wider text-muted-foreground uppercase">
-					Tournaments
-				</h5>
-				<ul class="m-0 flex list-none flex-col gap-2.5 p-0">
-					<li>
-						<a href="/tournament/generator" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							Create Tournament
-						</a>
-					</li>
-					<li>
-						<a href="/support" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							Rules
-						</a>
-					</li>
-					<li>
-						<a href="/tournament/history" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							Standings & History
-						</a>
-					</li>
-				</ul>
-			</div>
-
-			<!-- Företag column -->
-			<div>
-				<h5 class="mb-4 text-xs font-black tracking-wider text-muted-foreground uppercase">
-					Company
-				</h5>
-				<ul class="m-0 flex list-none flex-col gap-2.5 p-0">
-					<li>
-						<a href="/#app" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							About Us
-						</a>
-					</li>
-					<li>
-						<a href="mailto:wiklund.labs@gmail.com" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							Contact
-						</a>
-					</li>
-					<li>
-						<a href="/#partners" class="inline-flex min-h-[44px] items-center px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
-							Partnerships
-						</a>
-					</li>
-				</ul>
-			</div>
-		</div>
-
-		<!-- Legal row -->
-		<div class="mt-16 border-t border-border pt-8 flex flex-col md:flex-row items-center justify-between gap-6 text-sm text-muted-foreground">
-			<p>&copy; {year} Padel Companion. All rights reserved.</p>
-			
+		{/if}
+		<div
+			class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-xs text-muted-foreground"
+		>
+			<p>© {year} Padel Companion</p>
 			<div class="flex gap-6">
-				<a href="/privacy" class="inline-flex min-h-[44px] min-w-[44px] items-center hover:text-foreground transition-colors">
-					Privacy Policy
-				</a>
-				<a href="/terms" class="inline-flex min-h-[44px] min-w-[44px] items-center hover:text-foreground transition-colors">
-					Terms of Service
-				</a>
+				<a class="py-2 hover:text-foreground" href="/privacy">Privacy</a><a
+					class="py-2 hover:text-foreground"
+					href="/terms">Terms</a
+				>{#if compact}<a class="py-2 hover:text-foreground" href="/support">Support</a>{/if}
 			</div>
 		</div>
 	</div>

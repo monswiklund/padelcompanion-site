@@ -23,17 +23,15 @@
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
 </svelte:head>
 
-<div
-	class="noise relative min-h-dvh overflow-x-clip bg-background pb-32 font-sans text-foreground"
->
+<div class="relative min-h-[70dvh] bg-background pb-24 font-sans text-foreground">
 	<TournamentNav />
 
 	<div
-		class="relative z-10 container mx-auto max-w-[1250px] px-4 pt-12 sm:px-6"
-		in:fade={{ duration: 400 }}
+		class="relative z-10 mx-auto max-w-[1200px] px-4 pt-10 sm:px-6 lg:px-10 lg:pt-12"
+		in:fade={{ duration: 240 }}
 	>
-		<div class="mx-auto max-w-5xl">
-			<HistorySection />
+		<div>
+			<HistorySection standalone />
 		</div>
 	</div>
 </div>

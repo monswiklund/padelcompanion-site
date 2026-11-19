@@ -21,7 +21,7 @@
 	const isReadyToGenerate = $derived(playerCount >= 4);
 
 	let activeStep = $state<1 | 2 | 3>(1);
-	let twist = $state(true);
+	const twist = $derived(tsState.winnersCourt?.twist ?? true);
 
 	$effect(() => {
 		if (isLocked) {
@@ -103,26 +103,19 @@
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
 </svelte:head>
 
-<div class="noise relative min-h-dvh overflow-x-clip bg-background pb-12 font-sans text-foreground">
+<div class="relative min-h-[70dvh] bg-background pb-12 font-sans text-foreground">
 	<TournamentNav />
 
-	<div class="relative z-10 container mx-auto max-w-[1280px] px-3 pt-2 sm:px-4 2xl:max-w-[1380px]">
+	<div class="page-shell page-content relative z-10">
 		{#if isLocked}
 			<div transition:fade={{ duration: 180 }}>
 				<TournamentActiveView />
 			</div>
 		{:else}
-			<!-- Setup Mode: beautiful unified tabbed card matching mockup design -->
-			<div transition:fade={{ duration: 250 }} class="mx-auto max-w-2xl space-y-4 pt-6">
-				<!-- Header section -->
-				<div class="mb-6 text-center">
-					<span
-						class="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#007AFF]/20 bg-[#007AFF]/5 px-3 py-1 text-[10px] font-black tracking-wider text-[#007AFF] uppercase"
-					>
-						<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[#007AFF]"></span>
-						Tournament Setup
-					</span>
-					<h1 class="font-display text-3xl font-black tracking-tight text-white uppercase">
+			<div transition:fade={{ duration: 220 }} class="mx-auto max-w-4xl space-y-4">
+				<div class="mb-7 border-b border-border pb-6">
+					<span class="status-chip mb-4 border-success bg-mint text-success">Tournament setup</span>
+					<h1 class="section-heading">
 						{tsState.tournamentName || 'WINNERS COURT'}
 					</h1>
 					{#if tsState.tournamentNotes}
@@ -132,36 +125,29 @@
 					{/if}
 				</div>
 
-				<GlassCard
-					variant="premium"
-					padding="none"
-					class="relative w-full overflow-hidden border border-white/10 shadow-2xl"
-				>
-					<!-- Background accent glow -->
-					<div
-						class="pointer-events-none absolute -top-20 -right-20 -z-10 h-64 w-64 rounded-full bg-[#007AFF]/5 blur-[80px]"
-					></div>
-
+				<GlassCard variant="premium" padding="none" class="relative w-full overflow-hidden border ">
 					<!-- Tabs Header -->
-					<div class="flex border-b border-white/5 bg-white/[0.01]">
+					<div aria-label="Setup steps" class="flex border-b border-border bg-card p-2">
 						<button
 							type="button"
+							aria-pressed={activeStep === 1}
 							onclick={() => (activeStep = 1)}
-							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-black tracking-wider uppercase transition-all select-none
+							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-semibold tracking-normal transition-all select-none
 								{activeStep === 1
-								? 'border-[#007AFF] bg-white/[0.02] text-[#007AFF]'
-								: 'border-transparent text-[#a7b0b8] hover:text-[#f5f7f8]'}"
+								? 'border-accent bg-warning/10 text-accent-ink'
+								: 'border-transparent text-muted-foreground hover:text-foreground'}"
 						>
 							<span class="mr-1.5 opacity-50">1.</span>
 							Settings
 						</button>
 						<button
 							type="button"
+							aria-pressed={activeStep === 2}
 							onclick={() => (activeStep = 2)}
-							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-black tracking-wider uppercase transition-all select-none
+							class="flex-1 cursor-pointer border-b-2 py-4 text-center text-xs font-semibold tracking-normal transition-all select-none
 								{activeStep === 2
-								? 'border-[#007AFF] bg-white/[0.02] text-[#007AFF]'
-								: 'border-transparent text-[#a7b0b8] hover:text-[#f5f7f8]'}"
+								? 'border-accent bg-warning/10 text-accent-ink'
+								: 'border-transparent text-muted-foreground hover:text-foreground'}"
 						>
 							<span class="mr-1.5 opacity-50">2.</span>
 							Players
@@ -169,7 +155,7 @@
 						<button
 							type="button"
 							disabled
-							class="flex-1 cursor-not-allowed border-b-2 border-transparent py-4 text-center text-xs font-black tracking-wider text-[#a7b0b8]/30 uppercase transition-all select-none"
+							class="flex-1 cursor-not-allowed border-b-2 border-transparent py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground transition-all select-none"
 						>
 							<span class="mr-1.5 opacity-30">3.</span>
 							Match Schedule
@@ -184,19 +170,19 @@
 								<div class="flex flex-col gap-2">
 									<label
 										for="t-name"
-										class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+										class="text-xs font-semibold tracking-normal text-muted-foreground"
 										>Tournament Name</label
 									>
 									<input
 										type="text"
 										id="t-name"
-										value={tsState.tournamentName || 'Winners Court'}
+										value={tsState.tournamentName || ''}
 										oninput={(e) =>
 											tournament.updateField(
 												'tournamentName',
 												(e.target as HTMLInputElement).value
 											)}
-										class="min-h-[48px] w-full rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-base text-[#f5f7f8] transition-colors placeholder:text-white/20 focus:border-[#007AFF] focus:outline-none"
+										class="control-field min-h-[48px] w-full border border-border bg-background px-4 py-3 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
 										placeholder="Enter tournament name..."
 									/>
 								</div>
@@ -205,18 +191,19 @@
 								<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 									<!-- Twist Mode toggle -->
 									<div class="flex flex-col gap-2">
-										<span
-											class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+										<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 											>Twist Mode</span
 										>
 										<div
-											class="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-4 py-2.5"
+											class="flex items-center justify-between rounded-card border border-border bg-muted/40 px-4 py-2.5"
 										>
-											<span class="text-xs font-bold text-[#f5f7f8]">Split Partners</span>
+											<span class="text-xs font-bold text-foreground">Split Partners</span>
 											<Switch.Root
+												aria-label="Split partners after each round"
 												checked={twist}
-												onCheckedChange={(v) => (twist = v)}
-												class="relative h-[44px] w-[44px] cursor-pointer rounded-full border border-white/15 transition-all data-[state=checked]:bg-[#007AFF] data-[state=unchecked]:bg-white/5"
+												onCheckedChange={(v) =>
+													tournament.updateField('winnersCourt', { sides: {}, twist: v })}
+												class="relative h-[44px] w-[44px] cursor-pointer rounded-full border border-white/15 transition-all data-[state=checked]:bg-accent data-[state=unchecked]:bg-muted"
 											>
 												<Switch.Thumb
 													class="absolute top-1/2 left-1 h-5 w-5 -translate-y-1/2 rounded-full bg-white transition-transform duration-200 data-[state=checked]:translate-x-[14px] data-[state=checked]:bg-black"
@@ -227,15 +214,14 @@
 
 									<!-- Active Courts (Calculated display) -->
 									<div class="flex flex-col gap-2">
-										<span
-											class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+										<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 											>Active Courts</span
 										>
 										<div
-											class="flex min-h-[48px] items-center justify-between rounded-xl border border-white/10 bg-black/30 px-2 py-2.5"
+											class="flex min-h-[48px] items-center justify-between rounded-card border border-border bg-muted/40 px-2 py-2.5"
 										>
-											<span class="text-xs font-bold text-[#f5f7f8]">Courts Needed</span>
-											<span class="text-xs font-black text-[#007AFF]"
+											<span class="text-xs font-bold text-foreground">Courts Needed</span>
+											<span class="text-xs font-semibold text-accent-ink"
 												>{Math.floor(playerCount / 4)} Courts</span
 											>
 										</div>
@@ -245,7 +231,7 @@
 								<!-- Number of Players Slider (multiple of 4 for Winners Court) -->
 								<div class="flex flex-col gap-2 pt-2">
 									<div
-										class="flex items-center justify-between text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+										class="flex items-center justify-between text-xs font-semibold tracking-normal text-muted-foreground"
 									>
 										<span>Number of Players</span>
 										<div class="flex items-center gap-1.5">
@@ -259,9 +245,9 @@
 													const rounded = Math.min(128, Math.max(4, Math.round(val / 4) * 4));
 													handleSliderChange(rounded);
 												}}
-												class="h-[48px] w-14 [appearance:textfield] rounded-lg border border-white/10 bg-black/40 py-0.5 text-center text-base font-black text-[#007AFF] focus:border-[#007AFF] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+												class="control-field h-[48px] w-14 [appearance:textfield] border border-border bg-background py-0.5 text-center text-base font-semibold text-accent-ink focus:border-accent focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 											/>
-											<span class="text-xs font-black text-[#007AFF]">Players</span>
+											<span class="text-xs font-semibold text-accent-ink">Players</span>
 										</div>
 									</div>
 									<input
@@ -274,16 +260,9 @@
 											const val = parseInt((e.target as HTMLInputElement).value);
 											handleSliderChange(val);
 										}}
-										class="h-[48px] w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-[#007AFF]"
-										style="background: linear-gradient(to right, #007AFF 0%, #007AFF {Math.min(
-											100,
-											((playerCount - 4) / 60) * 100
-										)}%, rgba(255,255,255,0.1) {Math.min(
-											100,
-											((playerCount - 4) / 60) * 100
-										)}%, rgba(255,255,255,0.1) 100%)"
+										class="h-12 w-full cursor-pointer"
 									/>
-									<div class="flex justify-between text-[10px] font-bold text-white/40 uppercase">
+									<div class="flex justify-between text-xs font-bold text-muted-foreground">
 										<span>4</span>
 										<span>16</span>
 										<span>32</span>
@@ -293,9 +272,9 @@
 								</div>
 
 								<!-- Advanced Settings -->
-								<div class="mt-6 border-t border-white/5 pt-6">
+								<div class="mt-6 border-t border-border pt-6">
 									<h4
-										class="mb-4 text-left text-xs font-black tracking-wider text-muted-foreground uppercase"
+										class="mb-4 text-left text-xs font-semibold tracking-normal text-muted-foreground"
 									>
 										Advanced Settings
 									</h4>
@@ -303,8 +282,7 @@
 									<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 										<!-- Court Labels -->
 										<div class="flex flex-col gap-2 sm:col-span-2">
-											<span
-												class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
+											<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 												>Court Labels</span
 											>
 											<div class="relative">
@@ -315,16 +293,16 @@
 															'courtFormat',
 															(e.target as HTMLSelectElement).value
 														)}
-													class="min-h-[48px] w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-black/40 px-4 py-2.5 text-base text-[#f5f7f8] focus:border-[#007AFF] focus:outline-none"
+													class="control-field min-h-[48px] w-full cursor-pointer appearance-none border border-border bg-background px-4 py-2.5 text-base text-foreground focus:border-accent focus:outline-none"
 												>
 													<option value="number">Numbered (1)</option>
 													<option value="court">Court Label (Court 1)</option>
 													<option value="custom">Custom Names</option>
 												</select>
 												<div
-													class="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[9px] text-muted-foreground/60"
+													class="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-xs text-muted-foreground"
 												>
-													▼
+													<Icons name="chevron-down" size={16} />
 												</div>
 											</div>
 										</div>
@@ -333,10 +311,9 @@
 									<!-- Custom Court Names (Conditional) -->
 									{#if tsState.courtFormat === 'custom'}
 										<div
-											class="mt-4 space-y-3 rounded-xl border border-white/5 bg-black/20 p-4 text-left"
+											class="mt-4 space-y-3 rounded-card border border-border bg-muted/30 p-4 text-left"
 										>
-											<span
-												class="text-[9px] font-black tracking-wider text-muted-foreground uppercase"
+											<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 												>Custom Court Names</span
 											>
 											<div class="grid grid-cols-2 gap-2">
@@ -344,7 +321,7 @@
 													<input
 														type="text"
 														enterkeyhint="done"
-														class="rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white transition-colors focus:border-[#007AFF] focus:outline-none"
+														class="control-field border border-border bg-background px-3 py-2 text-base text-foreground transition-colors focus:border-accent focus:outline-none"
 														placeholder={`Court ${i + 1}`}
 														value={tsState.customCourtNames?.[i] || ''}
 														oninput={(e) => {
@@ -361,10 +338,10 @@
 
 								<!-- Info Card banner -->
 								<div
-									class="flex gap-3 rounded-xl border border-[#007AFF]/20 bg-[#007AFF]/5 p-4 text-[#007AFF]"
+									class="flex gap-3 rounded-card border border-accent/20 bg-accent/5 p-4 text-accent-ink"
 								>
 									<Icons name="info" class="mt-0.5 h-4 w-4 shrink-0" />
-									<p class="text-xs leading-relaxed font-bold tracking-wider uppercase">
+									<p class="text-xs leading-relaxed font-bold tracking-normal">
 										Winners Court is a dynamic format where the winners of each match move to a
 										"higher" court, and losers move to a "lower" court.
 									</p>
@@ -392,7 +369,7 @@
 								onclick={handleGenerate}
 								disabled={!isReadyToGenerate}
 								fullWidth
-								class="bg-[#007AFF] py-3.5 text-xs font-black tracking-wider text-[#020607] uppercase shadow-[0_4px_25px_rgba(0,122,255,0.15)] hover:bg-[#007AFF] disabled:cursor-not-allowed disabled:opacity-50"
+								class="justify-between py-3.5 text-xs font-semibold tracking-normal  disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								Start Winners Court
 							</Button>
@@ -400,10 +377,10 @@
 							{#if !isReadyToGenerate}
 								<div
 									in:fade
-									class="flex items-center justify-center gap-2 rounded-xl border border-warning/20 bg-warning/5 px-3 py-2"
+									class="flex items-center justify-center gap-2 border border-warning/20 bg-warning/5 px-3 py-2"
 								>
-									<Icons name="warning" class="h-3.5 w-3.5 shrink-0 text-warning" />
-									<p class="text-[11px] font-black tracking-wider text-warning uppercase">
+									<Icons name="warning" class="h-3.5 w-3.5 shrink-0 text-warning-ink" />
+									<p class="text-xs font-semibold tracking-normal text-warning-ink">
 										Need at least 4 players to start (current: {playerCount})
 									</p>
 								</div>
@@ -412,8 +389,7 @@
 					</div>
 				</GlassCard>
 
-				<!-- History log outside setup card -->
-				<div class="mx-auto w-full max-w-4xl pt-16">
+				<div class="w-full pt-12">
 					<HistorySection />
 				</div>
 			</div>

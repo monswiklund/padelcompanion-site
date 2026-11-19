@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icons from '$lib/components/Icons.svelte';
 	import { fade, scale } from 'svelte/transition';
 	import { Dialog, Tooltip } from 'bits-ui';
 	import GlassCard from '../ui/GlassCard.svelte';
@@ -16,7 +17,12 @@
 		return text.split('\n').map((line) => {
 			const trimmed = line.replace(/\*\*/g, '');
 			return {
-				text: trimmed.replace(/^[-•]\s+/, ''),
+				text: trimmed.replace(/^[-•]\s+/, '').replace(/^[✅⚠]️?\s*/, ''),
+				icon: trimmed.startsWith('✅')
+					? ('check' as const)
+					: trimmed.startsWith('⚠')
+						? ('warning' as const)
+						: null,
 				isBullet: /^[-•]\s+/.test(trimmed)
 			};
 		});
@@ -35,9 +41,10 @@
 							<button
 								{...tooltipProps}
 								{...dialogProps}
-								class="flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-lg border border-border bg-foreground/5 font-display text-[10px] font-black text-foreground/35 transition-all hover:bg-foreground hover:text-background"
+								class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-lg border border-border bg-foreground/5 font-display text-xs font-semibold text-muted-foreground transition-all hover:bg-foreground hover:text-background"
+								aria-label={`Help: ${title}`}
 							>
-								?
+								<Icons name="help" size={16} />
 							</button>
 						{/snippet}
 					</Dialog.Trigger>
@@ -46,7 +53,7 @@
 			<Tooltip.Portal>
 				<Tooltip.Content
 					sideOffset={8}
-					class="z-[2000] animate-fade-in rounded-lg border border-border bg-popover px-3 py-2 font-display text-[9px] font-black tracking-wider text-foreground uppercase shadow-md"
+					class="animate-fade-in z-[2000] rounded-lg border border-border bg-popover px-3 py-2 font-display text-xs font-semibold tracking-normal text-foreground  shadow-md"
 				>
 					{title}
 				</Tooltip.Content>
@@ -84,18 +91,17 @@
 							<div class="flex items-center justify-between border-b border-border p-6">
 								<div class="space-y-1">
 									<Dialog.Title
-										class="m-0 font-display text-2xl font-black tracking-normal text-foreground"
+										class="m-0 font-display text-2xl font-semibold tracking-normal text-foreground"
 									>
 										{title}
 									</Dialog.Title>
-									<p class="text-[10px] font-black tracking-wider text-accent uppercase">
-										Quick help
-									</p>
+									<p class="text-xs font-semibold tracking-normal text-accent-ink">Quick help</p>
 								</div>
 								<Dialog.Close
-									class="flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-foreground/40 transition-all hover:bg-foreground/10 hover:text-foreground"
+									aria-label="Close help"
+									class="control-button control-ghost control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 								>
-									<span class="text-lg">✕</span>
+									<span class="text-lg"><Icons name="x" size={16} /></span>
 								</Dialog.Close>
 							</div>
 
@@ -106,6 +112,11 @@
 								>
 									{#each lines as line}
 										<span class={line.isBullet ? 'ml-4 block list-item' : 'block'}>
+											{#if line.icon}<Icons
+													name={line.icon}
+													size={16}
+													class="mr-2 inline-block align-middle"
+												/>{/if}
 											{line.text || '\u00a0'}
 										</span>
 									{/each}
@@ -116,7 +127,7 @@
 							<div class="flex justify-center border-t border-border bg-foreground/[0.01] p-5">
 								<Dialog.Close>
 									<button
-										class="min-h-[44px] px-4 text-[10px] font-black tracking-wider text-foreground/35 uppercase transition-colors hover:text-foreground"
+										class="control-button control-ghost min-h-[44px] px-4 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
 									>
 										UNDERSTOOD
 									</button>

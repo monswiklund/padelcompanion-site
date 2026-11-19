@@ -50,18 +50,20 @@ test.describe('launch smoke', () => {
 		await expect(page.getByRole('button', { name: 'Americano', exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Mexicano', exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Generate Match Schedule' })).toBeDisabled();
-		await expect(page.getByText('Need at least 4 players')).toBeVisible();
+		await expect(
+			page.getByText('At least 4 players are required. Current count: 0.')
+		).toBeVisible();
 
 		await page.goto('/tournament/division');
-		await expect(page.getByText('Tournament Setup')).toBeVisible();
+		await expect(page.getByText('Tournament setup', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Generate Division Schedule' })).toBeDisabled();
 
 		await page.goto('/tournament/winners-court');
-		await expect(page.getByText('Tournament Setup')).toBeVisible();
+		await expect(page.getByText('Tournament setup', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Start Winners Court' })).toBeDisabled();
 
 		await page.goto('/tournament/bracket');
-		await expect(page.getByText('Tournament Setup')).toBeVisible();
+		await expect(page.getByText('Tournament setup', { exact: true })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Generate Bracket' })).toBeDisabled();
 	});
 });

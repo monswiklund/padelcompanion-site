@@ -37,12 +37,12 @@ export function showConfirmModal(
 		isDanger,
 		secondaryText,
 		onConfirm: () => {
-			onConfirm();
 			activeModal.set(null);
+			onConfirm();
 		},
 		onSecondary: () => {
-			if (onSecondary) onSecondary();
 			activeModal.set(null);
+			if (onSecondary) onSecondary();
 		},
 		onDismiss: () => activeModal.set(null)
 	});
@@ -61,8 +61,8 @@ export function showInputModal(
 		placeholder,
 		description,
 		onConfirm: (val) => {
-			onConfirm(val);
 			activeModal.set(null);
+			onConfirm(val);
 		},
 		onDismiss: () => activeModal.set(null)
 	});
@@ -75,12 +75,12 @@ export function showAlertModal(title: string, message: string, onDismiss?: () =>
 		title,
 		message,
 		onConfirm: () => {
-			if (onDismiss) onDismiss();
 			activeModal.set(null);
+			if (onDismiss) onDismiss();
 		},
 		onDismiss: () => {
-			if (onDismiss) onDismiss();
 			activeModal.set(null);
+			if (onDismiss) onDismiss();
 		}
 	});
 }

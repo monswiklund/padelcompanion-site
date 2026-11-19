@@ -1,3 +1,5 @@
+import { getTournamentStorageKey } from '$lib/tournament/navigation';
+import { createId } from '$lib/shared/utils';
 import { StorageService } from '$lib/shared/storage';
 import { generateMexicanoNextRound, generateTeamMexicanoNextRound } from '$lib/tournament/scoring';
 import {
@@ -100,6 +102,8 @@ export interface TournamentState {
 	textSize: number;
 	bracketScale: number;
 	isLocked: boolean;
+	completedAt: number | null;
+	tournamentId?: string;
 	allowCourtChange: boolean;
 	tournamentName: string;
 	tournamentNotes: string;
@@ -176,6 +180,7 @@ const DEFAULT_STATE: TournamentState = {
 	textSize: 100,
 	bracketScale: 100,
 	isLocked: false,
+	completedAt: null,
 	allowCourtChange: true,
 	tournamentName: '',
 	tournamentNotes: '',
@@ -272,22 +277,6 @@ class TournamentStore {
 		this.load();
 	}
 
-	getStorageKeyForFormat(format: string): string {
-		if (['americano', 'mexicano', 'team', 'teamMexicano'].includes(format)) {
-			return 'tournament-state';
-		}
-		if (format === 'winners-court') {
-			return 'tournament-state-winners-court';
-		}
-		if (format === 'division') {
-			return 'tournament-state-division';
-		}
-		if (format === 'bracket') {
-			return 'tournament-state-bracket';
-		}
-		return 'tournament-state';
-	}
-
 	initForFormat(
 		format:
 			| 'americano'
@@ -298,7 +287,7 @@ class TournamentStore {
 			| 'bracket'
 			| 'winners-court'
 	) {
-		const key = this.getStorageKeyForFormat(format);
+		const key = getTournamentStorageKey(format);
 		const saved = StorageService.getItem(key) as any;
 
 		this.isLoaded = false;
@@ -350,7 +339,7 @@ class TournamentStore {
 			}
 		}
 
-		const key = this.getStorageKeyForFormat(initialFormat);
+		const key = getTournamentStorageKey(initialFormat);
 		const saved = StorageService.getItem(key) as any;
 		if (saved) {
 			const merged = {
@@ -384,7 +373,7 @@ class TournamentStore {
 
 	save() {
 		if (this.isLoaded) {
-			const key = this.getStorageKeyForFormat(this.state.format);
+			const key = getTournamentStorageKey(this.state.format);
 			StorageService.setItem(key, this.state);
 			if (typeof window !== 'undefined') {
 				(window as any).state = this.state;
@@ -421,7 +410,12 @@ class TournamentStore {
 	// --- State modification methods ---
 
 	setState(payload: Partial<TournamentState>) {
-		this.state = { ...this.state, ...payload };
+		this.state = {
+			...structuredClone(DEFAULT_STATE),
+			...payload,
+			tournamentId: payload.tournamentId || createId()
+		};
+		this.undoStack = [];
 		this.save();
 	}
 
@@ -506,7 +500,8 @@ class TournamentStore {
 		this.save();
 	}
 
-	updateBracketResult(matchId: number, score1: number, score2: number) {
+	updateBracketResult(matchId: number, score1: number | null, score2: number | null) {
+		if (this.state.completedAt) return;
 		if (!this.state.bracket) return;
 		const updatedBracket = updateGeneratedBracketResult(
 			this.state.bracket as any,
@@ -566,6 +561,7 @@ class TournamentStore {
 	}
 
 	updateWinnersCourtResult(side: string, courtIndex: number, winner: 1 | 2) {
+		if (this.state.completedAt) return;
 		if (!this.state.winnersCourt) return;
 		const updated = recordCourtResult(this.state.winnersCourt, side, courtIndex, winner);
 		this.state.winnersCourt = updated;
@@ -573,6 +569,7 @@ class TournamentStore {
 	}
 
 	advanceWinnersCourt(side: string) {
+		if (this.state.completedAt) return;
 		if (!this.state.winnersCourt) return;
 		const result = advanceRound(this.state.winnersCourt, side);
 		if (result && 'error' in result) {
@@ -615,7 +612,8 @@ class TournamentStore {
 		this.snapshot();
 		const currentRoundIdx = this.state.schedule.length - 1;
 		const currentRound = this.state.schedule[currentRoundIdx];
-		if (!currentRound || currentRound.completed) return { ok: false, errors: ['No active round'] };
+		if (this.state.completedAt || !currentRound || currentRound.completed)
+			return { ok: false, errors: ['No active round'] };
 
 		const errors = validateRoundScores(currentRound, {
 			scoringMode: this.state.scoringMode,
@@ -723,7 +721,8 @@ class TournamentStore {
 	}
 
 	editRound(roundIndex: number, matchIndex?: number) {
-		if (roundIndex < 0 || roundIndex >= this.state.schedule.length) return;
+		if (this.state.completedAt || roundIndex < 0 || roundIndex >= this.state.schedule.length)
+			return;
 		this.snapshot();
 
 		const newSchedule = this.state.schedule.slice(0, roundIndex + 1);

@@ -110,6 +110,41 @@ export function calculateUpdatedLeaderboard(
 	return newLeaderboard;
 }
 
+type DivisionScore = Partial<
+	Pick<LeaderboardPlayer, 'matchPoints' | 'points' | 'pointsLost' | 'wins'>
+>;
+
+export function compareDivisionScores(
+	a: DivisionScore,
+	b: DivisionScore,
+	tiebreaker: 'difference' | 'most_won' | 'shared' = 'difference'
+): number {
+	const matchPoints = (b.matchPoints ?? 0) - (a.matchPoints ?? 0);
+	if (matchPoints || tiebreaker === 'shared') return matchPoints;
+	const points = (b.points ?? 0) - (a.points ?? 0);
+	const difference =
+		tiebreaker === 'difference' ? points - (b.pointsLost ?? 0) + (a.pointsLost ?? 0) : points;
+	return difference || (b.wins ?? 0) - (a.wins ?? 0);
+}
+
+export function rankDivisionTeams<T extends DivisionScore & { division?: string }>(
+	teams: T[],
+	tiebreaker?: 'difference' | 'most_won' | 'shared'
+) {
+	const previous = new Map<string, { team: T; position: number; rank: number }>();
+	return [...teams]
+		.sort((a, b) => compareDivisionScores(a, b, tiebreaker))
+		.map((team) => {
+			const division = team.division || 'A';
+			const last = previous.get(division);
+			const position = (last?.position ?? 0) + 1;
+			const rank =
+				last && compareDivisionScores(last.team, team, tiebreaker) === 0 ? last.rank : position;
+			previous.set(division, { team, position, rank });
+			return { ...team, currentRank: rank };
+		});
+}
+
 /**
  * Sorts leaderboard based on points, wins, and other criteria.
  */
@@ -119,20 +154,7 @@ export function sortLeaderboard(
 	tiebreaker?: 'difference' | 'most_won' | 'shared'
 ): LeaderboardPlayer[] {
 	return [...leaderboard].sort((a, b) => {
-		if (criteria === 'matchPoints') {
-			// Division mode: sort by matchPoints first
-			if (b.matchPoints !== a.matchPoints) return b.matchPoints - a.matchPoints;
-			// Then apply tiebreaker
-			if (tiebreaker === 'difference') {
-				const diffA = a.points - a.pointsLost;
-				const diffB = b.points - b.pointsLost;
-				if (diffB !== diffA) return diffB - diffA;
-			} else if (tiebreaker === 'most_won') {
-				if (b.points !== a.points) return b.points - a.points;
-			}
-			// "shared" or further fallback: keep same order
-			return (b.wins || 0) - (a.wins || 0);
-		}
+		if (criteria === 'matchPoints') return compareDivisionScores(a, b, tiebreaker);
 		if (criteria === 'points') {
 			if (b.points !== a.points) return b.points - a.points;
 			return (b.wins || 0) - (a.wins || 0);

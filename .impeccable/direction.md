@@ -1,0 +1,6 @@
+THESIS: A clear courtside companion for a social padel matchday: warm white, court blue, restrained ball yellow and decisive score typography.
+OWN-WORLD: The Courtside Scoreboard: court and status first, then two aligned name-score rows, a neutral opponent divider and an obvious next action.
+STORY: Create or continue a tournament, arrange the lineup, call the courts, enter results and follow standings.
+FIRST VIEWPORT: A context-aware create/continue action beside a labeled sample scoreboard and generated blue-court photograph. Desktop pairs a condensed statement with a wider example; phones stack the action before the example. Live courts keep each team and score together.
+FORM: Implemented approved redesign. Warm white canvas, navy ink, court-blue actions, small ball-yellow state signals, locally served Barlow Condensed Bold and DM Sans. Flat opaque surfaces, visible borders and restrained corners. Legacy mint/lavender/peach variables are supporting tints, not the design direction. Preserve semantic dark-theme roles and reduced-motion operation.
+FINISH: Record actual tokens and component patterns in DESIGN.md and .impeccable/design.json. Surface briefs carry composition and generated-image provenance. Documentation describes current implementation; it does not substitute for runtime verification.

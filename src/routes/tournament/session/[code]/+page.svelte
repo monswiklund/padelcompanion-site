@@ -1,4 +1,7 @@
 <script lang="ts">
+	import BracketView from '$lib/components/tournament/BracketView.svelte';
+	import WinnersCourtView from '$lib/components/tournament/WinnersCourtView.svelte';
+	import { createId } from '$lib/shared/utils';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { tournament } from '$lib/stores/tournament.svelte';
@@ -73,7 +76,7 @@
 
 	function openEditableCopy() {
 		if (!liveState) return;
-		tournament.setState(liveState);
+		tournament.setState({ ...liveState, tournamentId: createId() });
 		goto(getTournamentRoute(liveState));
 	}
 </script>
@@ -82,19 +85,19 @@
 	<title>Live Tournament | Padel Companion</title>
 </svelte:head>
 
-<div class="noise min-h-dvh bg-background px-4 py-6 text-foreground sm:px-6 lg:px-8">
+<div class="min-h-dvh bg-background px-4 py-8 text-foreground sm:px-6 lg:px-8 lg:py-12">
 	<div class="mx-auto max-w-6xl" in:fade>
 		{#if status === 'loading'}
 			<div class="flex min-h-[70dvh] items-center justify-center">
 				<div class="space-y-5 text-center">
 					<div
-						class="mx-auto h-14 w-14 animate-spin rounded-full border-4 border-white/10 border-t-accent"
+						class="mx-auto h-14 w-14 animate-spin rounded-full border-4 border-border border-t-accent"
 					></div>
 					<div class="space-y-1">
-						<h1 class="font-display text-3xl font-black tracking-normal text-white">
+						<h1 class="font-display text-3xl font-semibold tracking-normal text-foreground">
 							Live session
 						</h1>
-						<p class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">
+						<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 							Fetching {shareCode?.toUpperCase()}
 						</p>
 					</div>
@@ -102,10 +105,12 @@
 			</div>
 		{:else if status === 'error'}
 			<div class="flex min-h-[70dvh] items-center justify-center">
-				<div class="w-full max-w-md rounded-card border border-border bg-card/80 p-8 text-center">
+				<div class="broadcast-panel w-full max-w-md p-8 text-center">
 					<div class="space-y-2">
-						<h1 class="font-display text-2xl font-black tracking-normal text-white">Sync failed</h1>
-						<p class="text-xs font-black tracking-wider text-[#FF3B30] uppercase">
+						<h1 class="font-display text-3xl font-semibold tracking-normal text-foreground">
+							Sync failed
+						</h1>
+						<p class="text-xs font-semibold tracking-normal text-destructive">
 							{errorMessage}
 						</p>
 					</div>
@@ -121,22 +126,19 @@
 				class="mb-8 flex flex-col gap-5 border-b border-border pb-6 md:flex-row md:items-end md:justify-between"
 			>
 				<div class="space-y-2">
-					<div
-						class="inline-flex items-center gap-2 rounded-lg border border-accent/20 bg-accent/10 px-3 py-1.5 text-[10px] font-black tracking-wider text-accent uppercase"
-					>
-						<span class="h-2 w-2 animate-pulse rounded-full bg-accent"></span>
-						Live spectator
+					<div class="status-chip" class:live={!liveState.completedAt}>
+						{liveState.completedAt ? 'Completed tournament' : 'Live spectator'}
 					</div>
-					<h1 class="font-display text-4xl leading-tight font-black tracking-normal text-white">
+					<h1 class="section-heading max-w-[14ch]">
 						{liveState.tournamentName || 'Arena session'}
 					</h1>
-					<p class="text-[11px] font-black tracking-wider text-muted-foreground uppercase">
+					<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 						Code {shareCode?.toUpperCase()} · Updated {lastUpdated}
 					</p>
 				</div>
 				<button
 					type="button"
-					class="rounded-xl border border-border bg-foreground/[0.04] px-5 py-3 text-[10px] font-black tracking-wider text-foreground/60 uppercase transition hover:bg-foreground/10 hover:text-foreground"
+					class="control-button control-secondary data-label min-h-12 border border-border bg-card px-5 py-3 text-muted-foreground transition-colors hover:border-foreground hover:bg-muted hover:text-foreground"
 					onclick={openEditableCopy}
 				>
 					Open editable copy
@@ -144,76 +146,75 @@
 			</header>
 
 			<div class="grid gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.8fr)]">
-				<main class="space-y-8">
-					<section class="rounded-card border border-border bg-card/50">
-						<div class="border-b border-border p-5">
-							<h2 class="font-display text-2xl font-black tracking-normal text-white">
-								{activeRound?.name || `Round ${activeRound?.number ?? 1}`}
-							</h2>
-							<p class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">
-								{activeRound?.completed ? 'Completed' : 'Now playing'}
-							</p>
-						</div>
-						<div class="divide-y divide-border">
-							{#each activeRound?.matches ?? [] as match}
-								{@const matchDivision =
-									liveState.format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
-								<div class="grid gap-3 p-5 sm:grid-cols-[110px_1fr_auto_1fr] sm:items-center">
-									<div
-										class="text-[10px] font-black tracking-wider text-muted-foreground uppercase"
-									>
-										{getCourtName(match.court, matchDivision)}
-									</div>
-									<div class="text-sm font-black tracking-normal text-white sm:text-right">
-										{formatTeam(match.team1)}
-									</div>
-									<div
-										class="justify-self-start rounded-lg border border-border bg-foreground/5 px-3 py-1 font-display text-lg font-black tabular-nums sm:justify-self-center"
-									>
-										{match.score1 ?? '-'} - {match.score2 ?? '-'}
-									</div>
-									<div class="text-sm font-black tracking-normal text-white/70">
-										{formatTeam(match.team2)}
-									</div>
-								</div>
-							{/each}
-							{#if !activeRound?.matches?.length}
-								<div
-									class="p-8 text-center text-xs font-black tracking-wider text-muted-foreground uppercase"
-								>
-									No active round yet
-								</div>
-							{/if}
-						</div>
-					</section>
-
-					{#if upcomingRounds.length}
-						<section class="rounded-card border border-border bg-card/30 p-5">
-							<h2
-								class="mb-4 text-[11px] font-black tracking-wider text-muted-foreground uppercase"
-							>
-								Upcoming
-							</h2>
-							<div class="grid gap-3 md:grid-cols-2">
-								{#each upcomingRounds.slice(0, 4) as round}
-									<div class="rounded-xl border border-border bg-foreground/[0.02] p-4">
-										<div class="mb-2 text-sm font-black text-white">
-											{round.name || `Round ${round.number}`}
+				<div class="min-w-0 space-y-8">
+					{#if liveState.format === 'bracket'}
+						<BracketView state={liveState} readOnly />
+					{:else if liveState.format === 'winners-court'}
+						<WinnersCourtView state={liveState} readOnly />
+					{:else}
+						<section class="border border-border bg-card">
+							<div class="border-b border-border p-5">
+								<h2 class="font-display text-3xl font-semibold tracking-normal text-foreground">
+									{activeRound?.name || `Round ${activeRound?.number ?? 1}`}
+								</h2>
+								<p class="text-xs font-semibold tracking-normal text-muted-foreground">
+									{activeRound?.completed ? 'Completed' : 'Now playing'}
+								</p>
+							</div>
+							<div class="divide-y divide-border">
+								{#each activeRound?.matches ?? [] as match}
+									{@const matchDivision =
+										liveState.format === 'division'
+											? (match.team1[0] as any)?.division || 'A'
+											: null}
+									<article class="spectator-match">
+										<h3>{getCourtName(match.court, matchDivision)}</h3>
+										<div>
+											<span>{formatTeam(match.team1)}</span><strong>{match.score1 ?? '–'}</strong>
 										</div>
-										<div class="text-[10px] font-semibold text-muted-foreground">
-											{round.matches.length} matches
+										<div>
+											<span>{formatTeam(match.team2)}</span><strong>{match.score2 ?? '–'}</strong>
 										</div>
-									</div>
+									</article>
 								{/each}
+								{#if !activeRound?.matches?.length}
+									<div
+										class="p-8 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+									>
+										No active round yet
+									</div>
+								{/if}
 							</div>
 						</section>
-					{/if}
-				</main>
 
-				<aside class="h-fit rounded-card border border-border bg-card/50">
+						{#if upcomingRounds.length}
+							<section class="border border-border bg-card p-5">
+								<h2 class="mb-4 text-xs font-semibold tracking-normal text-muted-foreground">
+									Upcoming
+								</h2>
+								<div class="grid gap-3 md:grid-cols-2">
+									{#each upcomingRounds.slice(0, 4) as round}
+										<div class="border border-border bg-muted/40 p-4">
+											<div class="mb-2 text-sm font-semibold text-foreground">
+												{round.name || `Round ${round.number}`}
+											</div>
+											<div class="text-xs font-semibold text-muted-foreground">
+												{round.matches.length} matches
+											</div>
+										</div>
+									{/each}
+								</div>
+							</section>
+						{/if}
+					{/if}
+				</div>
+
+				<aside class="h-fit border border-border bg-card">
 					<div class="border-b border-border p-5">
-						<h2 class="font-display text-xl font-black tracking-normal text-white">Standings</h2>
-						<p class="text-[10px] font-black tracking-wider text-muted-foreground uppercase">
+						<h2 class="font-display text-2xl font-semibold tracking-normal text-foreground">
+							Standings
+						</h2>
+						<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 							{standings.length} active
 						</p>
 					</div>
@@ -221,13 +222,13 @@
 						{#each standings.slice(0, 12) as player, index}
 							<div class="grid grid-cols-[44px_1fr_auto] items-center gap-3 p-4">
 								<span
-									class="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-xs font-black text-background"
+									class="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-xs font-semibold text-background"
 									>{index + 1}</span
 								>
-								<span class="min-w-0 text-xs font-black break-words text-white">
+								<span class="min-w-0 text-xs font-semibold break-words text-foreground">
 									{player.name}
 								</span>
-								<span class="text-sm font-black text-accent tabular-nums">
+								<span class="text-sm font-semibold text-accent-ink tabular-nums">
 									{player.points ?? 0}
 								</span>
 							</div>
@@ -238,3 +239,31 @@
 		{/if}
 	</div>
 </div>
+
+<style>
+	.live {
+		background: var(--ball);
+		color: var(--ball-ink);
+	}
+	.spectator-match {
+		padding: 1rem 1.25rem;
+	}
+	.spectator-match h3 {
+		font-size: 0.83rem;
+		font-weight: 650;
+		color: var(--accent-ink);
+		margin-bottom: 0.4rem;
+	}
+	.spectator-match div {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		border-top: 1px solid var(--border);
+		font-weight: 650;
+	}
+	.spectator-match strong {
+		font: 700 2.25rem/1.3 var(--font-display);
+		font-variant-numeric: tabular-nums;
+	}
+</style>
