@@ -11,7 +11,10 @@
 	import Icons from '$lib/components/Icons.svelte';
 
 	import { tournament } from '$lib/stores/tournament.svelte';
-	import { generateSchedule } from '$lib/tournament/ui/setup/scheduleGeneration';
+	import {
+		generateSchedule,
+		startingTournament
+	} from '$lib/tournament/ui/setup/scheduleGeneration';
 	import { createId } from '$lib/shared/utils';
 	import { fade } from 'svelte/transition';
 	import { onMount } from 'svelte';
@@ -356,11 +359,12 @@
 								variant={isReadyToGenerate ? 'shiny' : 'accent'}
 								size="lg"
 								onclick={handleGenerate}
-								disabled={!isReadyToGenerate}
+								disabled={!isReadyToGenerate || $startingTournament}
+								aria-busy={$startingTournament}
 								fullWidth
 								class="justify-between py-3.5 text-xs font-semibold tracking-normal  disabled:cursor-not-allowed disabled:opacity-50"
 							>
-								Generate Bracket
+								{$startingTournament ? 'Starting tournament…' : 'Generate Bracket'}
 							</Button>
 						</div>
 					</div>

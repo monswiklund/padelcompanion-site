@@ -3,6 +3,7 @@
 	import FullScheduleModal from './FullScheduleModal.svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import { showToast, cn } from '$lib/shared/utils';
+	import { showRoundReady } from '$lib/tournament/ui/setup/scheduleGeneration';
 	import { launchConfetti } from '$lib/tournament/confetti';
 	import { formatEstimatedRoundStart } from '$lib/tournament/ui/components/scheduleTiming';
 	import { printTournamentSchedule } from '$lib/tournament/ui/setup/exportShare';
@@ -17,10 +18,11 @@
 		type qualificationTies
 	} from '$lib/tournament/scoring/playoffGenerator';
 	import { fade } from 'svelte/transition';
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 
 	import PadelCourt from './PadelCourt.svelte';
-	let { courtView = false }: { courtView?: boolean } = $props();
+	let { courtView = false, matchControls }: { courtView?: boolean; matchControls: Snippet } =
+		$props();
 	const teams = [1, 2] as const;
 	const ts = $derived(tournament.state);
 	const schedule = $derived(ts.schedule);
@@ -33,6 +35,9 @@
 	let isFullScheduleOpen = $state(false);
 	let selectedRoundIdx = $state(0);
 	let restError = $state('');
+	let advancing = $state(false);
+	let roundHeading = $state<HTMLHeadingElement>();
+	let invalidMatch = $state('');
 	let qualifierFields = $state<HTMLDivElement>();
 	let ties = $state<ReturnType<typeof qualificationTies>>([]);
 	let qualifierChoices = $state<(string | number)[]>([]);
@@ -86,33 +91,80 @@
 		tournament.updateField('schedule', newSchedule);
 	}
 
-	function handleCompleteRound(rIdx: number) {
+	async function handleCompleteRound(rIdx: number) {
+		if (advancing || rIdx !== schedule.length - 1 || ts.completedAt) return;
 		const round = schedule[rIdx];
 		const errors = validateRoundScores(round, {
 			scoringMode: ts.scoringMode,
 			pointsPerMatch: ts.pointsPerMatch
 		});
 		if (errors.length > 0) {
-			showToast(errors[0], 'error');
-			return;
-		}
-		if (round?.name === 'Final') {
-			launchConfetti();
-		}
-		const result = tournament.completeRound(qualifierChoices);
-		if (!result.ok) {
-			if (result.ties) {
-				ties = result.ties;
-				qualifierChoices = [];
-				void tick().then(() => qualifierFields?.querySelector('input')?.focus());
+			const index = round.matches.findIndex((match) =>
+				validateMatchScore(match, {
+					scoringMode: ts.scoringMode,
+					pointsPerMatch: ts.pointsPerMatch,
+					requireWinner: round.name === 'Semifinal' || round.name === 'Final'
+				})
+			);
+			if (index < 0) {
+				showToast(errors[0], 'error');
+				return;
 			}
-			showToast(result.errors?.[0] || 'Invalid round', 'error');
+			const match = round.matches[index];
+			const court = getCourtName(
+				match.court,
+				format === 'division' ? match.team1[0]?.division : null
+			);
+			invalidMatch = `score-${rIdx}-${index}`;
+			showToast(
+				match.score1 == null || match.score2 == null
+					? `Enter the score for ${court}`
+					: `Check the score for ${court}`,
+				'error'
+			);
+			await tick();
+			const inputs = document.getElementById(invalidMatch)?.querySelectorAll('input');
+			inputs?.[match.score1 != null && match.score2 == null ? 1 : 0]?.focus();
 			return;
 		}
-		ties = [];
-		qualifierChoices = [];
-		restError = '';
-		showToast(`Round ${rIdx + 1} Completed!`, 'success');
+		advancing = true;
+		try {
+			// Paint the busy button before computing a large draw on the main thread.
+			await new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+			if (rIdx !== schedule.length - 1 || ts.completedAt || round !== schedule[rIdx]) return;
+			const result = tournament.completeRound(qualifierChoices);
+			if (!result.ok) {
+				if (result.ties) {
+					ties = result.ties;
+					qualifierChoices = [];
+					await tick();
+					qualifierFields?.querySelector('input')?.focus();
+				}
+				showToast(
+					result.errors?.[0] || 'Could not finish the round. Check the scores and try again.',
+					'error'
+				);
+				return;
+			}
+			ties = [];
+			qualifierChoices = [];
+			invalidMatch = '';
+			restError = '';
+			const completed = `${round.name || 'Round ' + round.number} complete`;
+			const next = schedule[rIdx + 1];
+			if (next) {
+				showRoundReady(next, completed);
+				await tick();
+				roundHeading?.focus({ preventScroll: true });
+				roundHeading?.scrollIntoView({ block: 'center', behavior: 'instant' });
+			} else showToast(completed, 'success');
+			if (round.name === 'Final') launchConfetti();
+		} catch (error) {
+			console.error('Could not advance the round', error);
+			showToast('Could not finish the round. Check the schedule and try again.', 'error');
+		} finally {
+			advancing = false;
+		}
 	}
 
 	function handleEditRound(rIdx: number, mIdx: number) {
@@ -225,6 +277,8 @@
 				<div class="space-y-1">
 					<div class="flex items-center gap-3">
 						<h3
+							bind:this={roundHeading}
+							tabindex="-1"
 							class="font-display text-3xl leading-none font-semibold tracking-normal text-foreground"
 						>
 							{round.name || `Round ${round.number}`}
@@ -237,6 +291,7 @@
 								onclick={(e) => {
 									e.stopPropagation();
 									tournament.updateField('roundStartedAt', Date.now());
+									showToast(`${round.name || 'Round ' + round.number} started`, 'success');
 								}}
 							>
 								<Icons name="play" size={16} /> START ROUND
@@ -330,6 +385,8 @@
 						format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
 					{@const editable = !round.completed && !ts.completedAt}
 					{@const issue = validateMatchScore(match, scoring)}
+					{@const errorId =
+						invalidMatch === `score-${idx}-${mIdx}` && issue ? `error-${idx}-${mIdx}` : undefined}
 					<article
 						class="match-sheet"
 						class:selected={isSelectedMatch}
@@ -349,6 +406,10 @@
 							{#if editable}
 								<input
 									class="control-score"
+									aria-invalid={errorId && (issue !== 'missing score' || value == null)
+										? true
+										: undefined}
+									aria-describedby={errorId}
 									type="text"
 									inputmode="numeric"
 									pattern="[0-9]*"
@@ -391,6 +452,9 @@
 								</div>
 							{/each}
 						{/if}
+						{#if errorId}<p id={errorId} class="py-2 text-sm text-destructive">
+								{issue === 'missing score' ? 'Enter both teams’ scores.' : issue}
+							</p>{/if}
 						{#if editable && format !== 'division'}
 							<details class="score-choices">
 								<summary>Pick a score</summary>
@@ -430,6 +494,8 @@
 					</article>
 				{/each}
 			</div>
+
+			{@render matchControls()}
 
 			<!-- Rest Rotation (Manual Byes) & Completion Panel (Only for Active Round) -->
 			{#if !round.completed && !ts.completedAt && isActiveRound}
@@ -504,23 +570,25 @@
 					<!-- Complete Button -->
 					<button
 						id="finish-round"
-						disabled={ties.length > 0 && !validQualifierChoices(ties, qualifierChoices)}
+						disabled={advancing ||
+							(ties.length > 0 && !validQualifierChoices(ties, qualifierChoices))}
 						style="order:-1"
 						type="button"
 						class="control-button control-primary w-full cursor-pointer rounded-xl border-0 bg-foreground py-4 font-display text-base font-semibold tracking-normal text-background shadow-sm shadow-foreground/5 transition-all duration-200 active:scale-[0.99]"
-						onclick={() => {
-							const errors = validateRoundScores(round, {
-								scoringMode: ts.scoringMode,
-								pointsPerMatch: ts.pointsPerMatch
-							});
-							if (errors.length === 0) {
-								handleCompleteRound(idx);
-							} else {
-								showToast(errors[0], 'error');
-							}
+						onclick={(event) => {
+							if (event.detail < 2) void handleCompleteRound(idx);
 						}}
+						aria-busy={advancing}
 					>
-						{#if ties.length}
+						{#if advancing}
+							{#if nextRoundPreview?.name}
+								Starting {nextRoundPreview.name.toLowerCase()}…
+							{:else if !round.name && (!fixedSchedule || idx + 1 < (allRounds?.length ?? 0))}
+								Starting round {round.number + 1}…
+							{:else}
+								Finishing round…
+							{/if}
+						{:else if ties.length}
 							Confirm qualifiers and start semifinals
 						{:else if round.name === 'Final'}
 							FINISH TOURNAMENT
@@ -535,6 +603,8 @@
 				</div>
 			{/if}
 		</div>
+	{:else}
+		{@render matchControls()}
 	{/if}
 
 	<!-- View Full Schedule Matrix Link (Division Only) -->
@@ -559,7 +629,6 @@
 		padding: 0 1rem 0.25rem;
 		background: var(--card);
 		border: 1px solid var(--border);
-		border-top: 3px solid var(--court-blue);
 		border-radius: 0.45rem;
 	}
 	.match-sheet.selected,

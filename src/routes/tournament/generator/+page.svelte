@@ -16,7 +16,10 @@
 
 	import { americanoLevel, DEFAULT_AMERICANO_LEVEL } from '$lib/tournament/scoring/americanoCore';
 	import { tournament, type Player } from '$lib/stores/tournament.svelte';
-	import { generateSchedule } from '$lib/tournament/ui/setup/scheduleGeneration';
+	import {
+		generateSchedule,
+		startingTournament
+	} from '$lib/tournament/ui/setup/scheduleGeneration';
 	import { createId } from '$lib/shared/utils';
 	import { fade } from 'svelte/transition';
 	import { onMount } from 'svelte';
@@ -382,13 +385,13 @@
 									variant={isReadyToGenerate ? 'shiny' : 'secondary'}
 									size="lg"
 									onclick={handleGenerate}
-									disabled={!isReadyToGenerate}
+									disabled={!isReadyToGenerate || $startingTournament}
+									aria-busy={$startingTournament}
 									fullWidth
 									class="justify-between px-5"
 								>
-									Generate Match Schedule <span aria-hidden="true"
-										><Icons name="arrow-right" size={16} /></span
-									>
+									{$startingTournament ? 'Starting tournament…' : 'Generate Match Schedule'}
+									<span aria-hidden="true"><Icons name="arrow-right" size={16} /></span>
 								</Button>
 							</div>
 						</div>

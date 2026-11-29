@@ -2,7 +2,7 @@
 	import Icons from '$lib/components/Icons.svelte';
 	import { onDestroy } from 'svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
-	import { showToast, cn } from '$lib/shared/utils';
+	import { showToast } from '$lib/shared/utils';
 	import { showConfirmModal } from '$lib/tournament/core/modals';
 
 	const timer = $derived(tournament.state.timer);
@@ -62,7 +62,7 @@
 	function handleComplete() {
 		tournament.updateTimer({ isRunning: false, status: 'completed', remainingSeconds: 0 });
 		playBeep(880, 1.0);
-		showToast('TIME UP!', 'info');
+		showToast('Round time is up', 'info');
 		document.body.classList.add('timer-finished-flash');
 		setTimeout(() => document.body.classList.remove('timer-finished-flash'), 1000);
 	}
@@ -78,9 +78,11 @@
 
 	function resetRound() {
 		showConfirmModal(
-			'RESET Round CLOCK?',
-			'DANGER: THIS WILL RESET THE CURRENT Round TIMER. PROCEED?',
-			'RESET CLOCK',
+			'Reset round clock?',
+			isTimed
+				? 'Return the countdown to its starting time?'
+				: 'Start counting this round from zero?',
+			'Reset clock',
 			() => {
 				if (isTimed) {
 					const seconds = timer.duration * 60;
@@ -88,7 +90,7 @@
 				} else {
 					tournament.updateField('roundStartedAt', Date.now());
 				}
-				showToast('Round TIMER RESET', 'success');
+				showToast('Round clock reset', 'success');
 			}
 		);
 	}
@@ -126,54 +128,90 @@
 	const isLow = $derived(isTimed && roundSeconds <= 60);
 </script>
 
-<div class="flex items-center gap-1 font-sans select-none">
-	<!-- Round Timer Pill -->
-	<div
-		class={cn(
-			'flex items-center gap-1 rounded-xl border px-1 py-0 transition-colors md:gap-3 md:px-4 md:py-2',
-			isCompleted
-				? 'border-destructive/50 bg-destructive/15 text-foreground'
-				: timer.isRunning
-					? 'border-accent/50 bg-accent-ink/10 text-accent-ink'
-					: 'border-border bg-muted text-muted-foreground'
-		)}
+<div class="round-clock">
+	<button
+		type="button"
+		class="clock-toggle"
+		onclick={toggleStart}
+		title={timer.isRunning ? 'Pause round clock' : 'Start round clock'}
+		aria-label={timer.isRunning ? 'Pause round clock' : 'Start round clock'}
 	>
-		<button
-			type="button"
-			onclick={toggleStart}
-			class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-xs font-semibold text-accent-ink transition-all active:scale-95"
-			title={timer.isRunning ? 'Pause' : 'Start'}
-			aria-label={timer.isRunning ? 'Pause round clock' : 'Start round clock'}
+		<Icons name={timer.isRunning ? 'pause' : 'play'} size={19} />
+	</button>
+	<button
+		type="button"
+		class="clock-value"
+		class:low={isLow}
+		onclick={resetRound}
+		title="Reset round clock"
+		aria-label="Reset round clock"
+		aria-describedby="round-clock-time"
+	>
+		<span
+			>{isCompleted
+				? 'Time up'
+				: timer.isRunning
+					? 'Running'
+					: timer.status === 'paused'
+						? 'Paused'
+						: 'Round clock'}</span
 		>
-			<Icons name={timer.isRunning ? 'pause' : 'play'} size={16} />
-		</button>
-
-		<div class="flex flex-col items-center">
-			<span class="mb-1 text-xs leading-normal font-semibold tracking-normal"> Round </span>
-			<button
-				type="button"
-				class={cn(
-					'h-[44px] w-[48px] font-mono text-sm leading-none font-semibold tracking-tight md:w-[54px] md:text-base',
-					isLow ? 'animate-pulse text-warning-ink' : 'text-foreground'
-				)}
-				onclick={resetRound}
-				title="Reset Round Clock"
-				aria-label="Reset round clock"
-			>
-				{formatTime(roundSeconds)}
-			</button>
-		</div>
-	</div>
-
-	<!-- Total Timer Pill -->
-	<div class="hidden items-center gap-3 rounded-xl border border-border bg-muted px-4 py-2 md:flex">
-		<div class="flex w-full min-w-[60px] flex-col items-center">
-			<span class="mb-1 text-xs leading-normal font-semibold tracking-normal"> Session </span>
-			<span
-				class="font-mono text-base leading-none font-semibold tracking-tight text-muted-foreground"
-			>
-				{formatTime(totalSeconds)}
-			</span>
-		</div>
+		<strong id="round-clock-time">{formatTime(roundSeconds)}</strong>
+	</button>
+	<div class="session-clock clock-value">
+		<span>Session</span><strong>{formatTime(totalSeconds)}</strong>
 	</div>
 </div>
+
+<style>
+	.round-clock {
+		display: flex;
+		align-items: center;
+	}
+	.clock-toggle {
+		display: grid;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		color: var(--accent-ink);
+		border-radius: var(--control-radius);
+		background: var(--mint);
+	}
+	.clock-value {
+		display: grid;
+		align-content: center;
+		min-height: 44px;
+		padding: 0 0.4rem;
+		text-align: start;
+	}
+	.clock-value span {
+		font-size: 0.75rem;
+		color: var(--muted-foreground);
+	}
+	.clock-value strong {
+		font: 700 1.5rem/1 var(--font-display);
+		font-variant-numeric: tabular-nums;
+	}
+	.clock-value.low strong {
+		color: var(--warning-ink);
+	}
+	.round-clock button:hover {
+		background: var(--muted);
+	}
+	.round-clock button:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: -2px;
+	}
+	.session-clock {
+		display: none;
+	}
+	@container (min-width: 44rem) {
+		.session-clock {
+			display: grid;
+			margin-inline-start: 0.5rem;
+		}
+		.session-clock strong {
+			color: var(--muted-foreground);
+		}
+	}
+</style>

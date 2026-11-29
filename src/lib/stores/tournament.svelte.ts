@@ -586,8 +586,8 @@ class TournamentStore {
 		if (!this.state.winnersCourt) return;
 		const result = advanceRound(this.state.winnersCourt, side);
 		if (result && 'error' in result) {
-			console.error('[WC] Advance round error:', (result as any).error);
-			return;
+			console.error('[WC] Advance round error:', result.error);
+			return String(result.error);
 		}
 		this.state.winnersCourt = result;
 		this.save();
@@ -639,7 +639,7 @@ class TournamentStore {
 		};
 	}
 
-	finishTournament(): string | null {
+	finishTournament(saveHistory: (state: TournamentState) => void): string | null {
 		if (this.state.completedAt) return 'This tournament has already finished.';
 		const completedAt = Date.now();
 		const { schedule, format } = this.state;
@@ -657,17 +657,25 @@ class TournamentStore {
 		)
 			return 'Enter the scores for the first round before finishing the tournament.';
 
-		this.snapshot();
-		if (result) {
-			schedule[schedule.length - 1] = result.round;
-			this.state.leaderboard = result.leaderboard;
-			this.state.currentRound = schedule.length;
+		const finished: TournamentState = {
+			...this.state,
+			schedule: result ? [...schedule.slice(0, -1), result.round] : schedule,
+			leaderboard: result?.leaderboard ?? this.state.leaderboard,
+			currentRound: result ? schedule.length : this.state.currentRound,
+			hideLeaderboard: false,
+			showPositionChanges: false,
+			completedAt,
+			roundStartedAt: null,
+			timer: { ...this.state.timer, isRunning: false, status: 'paused' }
+		};
+		try {
+			saveHistory(finished);
+		} catch (error) {
+			console.error('Could not save the finished tournament to history', error);
+			return 'Could not save to history. Keep this tournament open, check browser storage and try again.';
 		}
-		this.state.hideLeaderboard = false;
-		this.state.showPositionChanges = false;
-		this.state.completedAt = completedAt;
-		this.state.roundStartedAt = null;
-		this.state.timer = { ...this.state.timer, isRunning: false, status: 'paused' };
+		this.snapshot();
+		this.state = finished;
 		this.save();
 		return null;
 	}

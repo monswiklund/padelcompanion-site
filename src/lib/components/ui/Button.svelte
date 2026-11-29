@@ -11,6 +11,7 @@
 		size?: Size;
 		type?: 'button' | 'submit' | 'reset';
 		disabled?: boolean;
+		'aria-busy'?: boolean;
 		onclick?: (e: MouseEvent) => void;
 		class?: string;
 		children: Snippet;
@@ -25,6 +26,7 @@
 		size = 'md',
 		type = 'button',
 		disabled = false,
+		'aria-busy': busy,
 		onclick,
 		class: klass = '',
 		children,
@@ -59,7 +61,7 @@
 		{@render children()}
 	</a>
 {:else}
-	<button {type} {disabled} {onclick} class={cls}>
+	<button {type} {disabled} aria-busy={busy} {onclick} class={cls}>
 		{@render children()}
 	</button>
 {/if}

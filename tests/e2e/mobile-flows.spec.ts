@@ -158,7 +158,9 @@ test('finishing counts the timed round once and keeps incomplete scores editable
 	expect(summary.roundCount).toBe(1);
 	const match = data.schedule[0].matches[0];
 	expect([match.score1, match.score2]).toEqual([15, 18]);
-	expect(match.team2.map((p: { name: string }) => p.name)).toContain(summary.winner);
+	expect(summary.winner.split(' & ').sort()).toEqual(
+		match.team2.map((p: { name: string }) => p.name).sort()
+	);
 	for (const player of data.leaderboard) {
 		const won = match.team2.some((p: { id: string }) => p.id === player.id);
 		expect([player.played, player.wins, player.points]).toEqual([1, won ? 1 : 0, won ? 18 : 15]);
@@ -348,14 +350,143 @@ for (const size of [
 		}
 	});
 
+test('match controls stay directly below all courts when the round changes', async ({
+	page
+}, testInfo) => {
+	await page.addInitScript(() => localStorage.setItem('padelcompanion-theme', 'dark'));
+	await page.goto('/tournament/generator');
+	await players(page, ['Ada', 'Bo', 'Cia', 'Dan', 'Eva', 'Flo', 'Gia', 'Han']);
+	await start(page);
+	const controls = page.getByRole('region', { name: 'Tournament controls' });
+	const grid = page.locator('.match-grid');
+	await expect(grid.locator('article')).toHaveCount(2);
+	for (const width of [320, 390, 1024]) {
+		await page.setViewportSize({ width, height: 844 });
+		await expect(page.locator('.match-grid + #tournament-tools')).toHaveCount(1);
+		await page.getByRole('link', { name: 'Sharing & settings' }).click();
+		await expect(controls).toBeInViewport();
+		const bar = await controls.boundingBox();
+		const matches = await grid.boundingBox();
+		const standings = await page.locator('#leaderboard-full').boundingBox();
+		expect(bar!.y).toBeGreaterThanOrEqual(matches!.y + matches!.height - 1);
+		expect(bar!.y + bar!.height).toBeLessThan(standings!.y);
+		for (const button of await controls.getByRole('button').all()) {
+			const box = await button.boundingBox();
+			expect(box!.width).toBeGreaterThanOrEqual(44);
+			expect(box!.height).toBeGreaterThanOrEqual(44);
+		}
+		await healthy(page);
+		await controls.screenshot({ path: testInfo.outputPath('controls-' + width + '.png') });
+	}
+	await scoreRound(page);
+	await expect(page.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible();
+	await expect(page.locator('.match-grid + #tournament-tools')).toHaveCount(1);
+	await expect(controls).toHaveCount(1);
+});
+
+test('round feedback identifies the next draw and focuses the missing court', async ({
+	page
+}, testInfo) => {
+	await page.addInitScript(() => localStorage.setItem('padelcompanion-theme', 'dark'));
+	await page.goto('/tournament/generator');
+	await players(page, ['Ada', 'Bo', 'Cia', 'Dan', 'Eva', 'Flo', 'Gia', 'Han']);
+	const generate = page.getByRole('button', { name: 'Generate Match Schedule' });
+	await generate.evaluate((button: HTMLButtonElement) => {
+		button.click();
+		button.click();
+	});
+	await expect(page.getByRole('button', { name: 'Starting tournament…' })).toBeDisabled();
+	const notice = page.locator('.toast');
+	await expect(notice).toContainText('Round 1 is ready');
+	const home = page.getByRole('textbox', { name: /team 1 score/ });
+	await home.first().fill('14');
+	await page.locator('#finish-round').click();
+	await expect(notice).toContainText('Enter the score for');
+	await expect(home.nth(1)).toBeFocused();
+	await expect(home.nth(1)).toHaveAttribute('aria-invalid', 'true');
+	await home.nth(1).fill('13');
+	await expect(page.locator('.match-sheet').getByText('Result entered')).toHaveCount(2);
+	await page.locator('#finish-round').evaluate((button: HTMLButtonElement) => {
+		button.click();
+		button.click();
+	});
+	await expect(notice).toContainText('Round 2 is ready');
+	await expect(notice).toContainText('Round 1 complete · 2 courts');
+	const heading = page.getByRole('heading', { name: 'Round 2', exact: true });
+	await expect
+		.poll(
+			async () =>
+				(await heading.boundingBox())!.y -
+				(await notice.evaluate((el) => el.getBoundingClientRect().bottom))
+		)
+		.toBeGreaterThanOrEqual(0);
+	await expect(heading).toBeInViewport();
+	await expect(heading).toBeFocused();
+	await expect(page.locator('.toast')).toBeInViewport();
+	expect((await notice.boundingBox())!.y).toBeGreaterThanOrEqual(
+		(await page.locator('header.fixed').boundingBox())!.height
+	);
+	expect(
+		await page.evaluate(() => JSON.parse(localStorage.getItem('tournament-state')!).schedule.length)
+	).toBe(2);
+	await page.screenshot({ path: testInfo.outputPath('round-ready.png') });
+	await expect(notice).toHaveCount(0, { timeout: 7000 });
+});
+
+test('the last scheduled round confirms completion without announcing another draw', async ({
+	page
+}) => {
+	await page.goto('/tournament/generator');
+	await players(page, ['Ada', 'Bo', 'Cia', 'Dan']);
+	await start(page);
+	for (const number of [1, 2, 3]) {
+		await scoreRound(page);
+		await expect(page.locator('.toast strong')).toHaveText(
+			number === 3 ? 'Round 3 complete' : 'Round ' + (number + 1) + ' is ready'
+		);
+	}
+	await expect(page.locator('#finish-round')).toHaveCount(0);
+});
+
+test('a failed history write keeps the last round playable and can be retried', async ({
+	page
+}) => {
+	await page.goto('/tournament/generator');
+	await players(page, ['Ada', 'Bo', 'Cia', 'Dan']);
+	await start(page);
+	await page.getByRole('textbox', { name: /team 1 score/ }).fill('14');
+	await page.evaluate(() => {
+		const setItem = Storage.prototype.setItem;
+		Storage.prototype.setItem = function (key, value) {
+			if (key === 'padel_history_v1') {
+				Storage.prototype.setItem = setItem;
+				throw new DOMException('Storage is full', 'QuotaExceededError');
+			}
+			return setItem.call(this, key, value);
+		};
+	});
+	await page.getByRole('button', { name: 'Finish tournament', exact: true }).click();
+	await page.getByRole('button', { name: 'Finish & Celebrate', exact: true }).click();
+	await expect(page.getByRole('alert')).toContainText('Could not save to history');
+	await expect(page.getByRole('textbox', { name: /team 1 score/ })).toHaveValue('14');
+	await finish(page);
+	const records = await page.evaluate(() => JSON.parse(localStorage.getItem('padel_history_v1')!));
+	expect(records).toHaveLength(1);
+	expect(records[0].data.leaderboard.map((p: { played: number }) => p.played)).toEqual([
+		1, 1, 1, 1
+	]);
+});
+
 test('preferences, clock, undo and late player dialogs', async ({ page }) => {
 	await page.goto('/tournament/generator');
 	await players(page, ['Anna', 'Bo', 'Cia', 'Dan']);
 	await start(page);
 	await page.getByRole('button', { name: 'Start round clock', exact: true }).click();
+	await expect(page.locator('.round-clock')).toContainText('Running');
 	await page.getByRole('button', { name: 'Pause round clock', exact: true }).click();
+	await expect(page.locator('.round-clock')).toContainText('Paused');
 	await page.getByRole('button', { name: 'Reset round clock', exact: true }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'RESET CLOCK', exact: true }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Reset clock', exact: true }).click();
 	await page.getByRole('button', { name: 'Display preferences', exact: true }).click();
 	await healthy(page);
 	await expect(page.getByText('Grid Configuration', { exact: true })).toBeVisible();

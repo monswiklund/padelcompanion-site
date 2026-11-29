@@ -3,7 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import type { ReportingMatch } from '$lib/tournament/scoring/playerReports';
 	import { tournament } from '$lib/stores/tournament.svelte';
-	import { cn } from '$lib/shared/utils';
+	import { cn, showToast } from '$lib/shared/utils';
 	import { fade, scale } from 'svelte/transition';
 
 	let {
@@ -30,7 +30,15 @@
 	}
 
 	function handleAdvance(side: string) {
-		tournament.advanceWinnersCourt(side);
+		const previous = sides[side].round;
+		const error = tournament.advanceWinnersCourt(side);
+		if (error) showToast(error, 'error');
+		else if (sides[side].round > previous) {
+			showToast(`Round ${sides[side].round} is ready`, {
+				type: 'success',
+				detail: `Pool ${side} · Round ${previous} complete`
+			});
+		}
 	}
 
 	function isSideComplete(side: string) {

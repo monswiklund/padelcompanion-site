@@ -159,7 +159,9 @@ export function saveToHistory(stateSnapshot: TournamentState): HistoryItem {
 		history.pop();
 	}
 
-	StorageService.setItem(HISTORY_KEY, history);
+	if (!StorageService.setItem(HISTORY_KEY, history)) {
+		throw new Error('Tournament history could not be saved.');
+	}
 	return record;
 }
 

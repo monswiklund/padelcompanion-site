@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { activeTournamentName, tournamentFormatNames } from '$lib/tournament/navigation';
 	import { renderSVG } from 'uqr';
+	import QrCode from '@lucide/svelte/icons/qr-code';
+	import UserPlus from '@lucide/svelte/icons/user-round-plus';
 	import { Popover, Slider } from 'bits-ui';
 	import CourtViewSwitch from './CourtViewSwitch.svelte';
 	import Schedule from './Schedule.svelte';
@@ -399,6 +401,142 @@
 	const isDivision = $derived(format === 'division');
 </script>
 
+{#snippet matchControls()}
+	<section id="tournament-tools" aria-label="Tournament controls">
+		<div class="match-control-bar">
+			<div class="clock-sharing">
+				{#if !ts.completedAt}<MatchTimer />{/if}
+				<div class="share-actions">
+					<button
+						type="button"
+						class="match-tool qr-trigger"
+						disabled={isSyncing}
+						bind:this={qrTrigger}
+						onclick={openQr}
+						title="Show QR code"
+						aria-label="Show QR code"><QrCode size={19} /></button
+					>
+					<button
+						type="button"
+						class="control-button control-secondary"
+						onclick={() => handleCloudSync()}
+						disabled={isSyncing}
+						aria-label="Share link"
+					>
+						{isSyncing ? 'Syncing…' : isAutoSyncing ? 'Saving…' : 'Share link'}
+					</button>
+				</div>
+			</div>
+			<div class="match-actions">
+				<button
+					type="button"
+					class="match-tool"
+					onclick={handleUndo}
+					disabled={!canUndo}
+					title="Undo last action"
+					aria-label="Undo last action"><Icons name="undo" size={18} />Undo</button
+				>
+				{#if tournament.canAddLatePlayer}
+					<button
+						type="button"
+						class="match-tool"
+						onclick={handleAddLatePlayer}
+						title="Add late player"
+						aria-label="Add late player"><UserPlus size={18} />Add player</button
+					>
+				{/if}
+				<Popover.Root bind:open={showSettings}>
+					<Popover.Trigger
+						class="match-tool"
+						title="Display preferences"
+						aria-label="Display preferences"
+					>
+						<Icons name="settings" size={18} />Display
+					</Popover.Trigger>
+					<Popover.Portal>
+						<Popover.Content
+							side="top"
+							align="end"
+							sideOffset={6}
+							class="animate-in fade-in z-[500] max-h-[80dvh] w-[calc(100vw-2rem)] max-w-80 overflow-y-auto border border-foreground bg-popover p-6 text-popover-foreground shadow-lg duration-150"
+						>
+							<div class="space-y-10">
+								<div class="space-y-6">
+									<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
+										Grid Configuration
+									</h4>
+									<div class="grid grid-cols-5 gap-2 border border-border bg-muted/40 p-2">
+										{#each [0, 1, 2, 3, 4] as num}
+											<button
+												type="button"
+												onclick={() => tournament.updateField('gridColumns', num)}
+												class={cn(
+													'h-[48px] cursor-pointer text-xs font-semibold transition-colors',
+													ts.gridColumns === num
+														? 'bg-mint text-foreground shadow-xl'
+														: 'text-muted-foreground hover:text-foreground'
+												)}
+											>
+												{num === 0 ? 'AUTO' : num}
+											</button>
+										{/each}
+									</div>
+								</div>
+
+								<div class="space-y-6">
+									<div class="flex items-center justify-between">
+										<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
+											Display Scale
+										</h4>
+										<span class="text-xs font-semibold tracking-normal text-foreground"
+											>{ts.textSize}%</span
+										>
+									</div>
+									<Slider.Root
+										type="single"
+										value={ts.textSize}
+										onValueChange={(v) => tournament.updateField('textSize', v)}
+										min={50}
+										max={350}
+										step={10}
+										class="relative flex w-full touch-none items-center py-2 select-none"
+									>
+										<span
+											class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-foreground/10"
+										>
+											<Slider.Range class="absolute h-full bg-foreground" />
+										</span>
+										<Slider.Thumb
+											index={0}
+											class="block h-6 w-6 cursor-pointer rounded-full bg-foreground shadow-sm transition-transform outline-none active:scale-95"
+										/>
+									</Slider.Root>
+								</div>
+							</div>
+						</Popover.Content>
+					</Popover.Portal>
+				</Popover.Root>
+				{#if !ts.completedAt}
+					<button
+						type="button"
+						class="match-tool"
+						onclick={handleEnd}
+						title="Finish tournament"
+						aria-label="Finish tournament"><Icons name="trophy" size={18} />Finish</button
+					>
+				{/if}
+				<button
+					type="button"
+					class="match-tool reset-tool"
+					onclick={handleReset}
+					title="Reset tournament"
+					aria-label="Reset tournament"><Icons name="refresh" size={18} />Reset</button
+				>
+			</div>
+		</div>
+	</section>
+{/snippet}
+
 {#if reportsDelayed && cloudLink && !ts.completedAt}
 	<p role="status" class="bg-muted p-2 text-center text-sm">
 		Player reports are delayed. Reconnecting…
@@ -442,10 +580,12 @@
 		{#if format === 'bracket'}
 			<div transition:fade={{ duration: 600 }}>
 				<BracketView {courtView} />
+				{@render matchControls()}
 			</div>
 		{:else if format === 'winners-court'}
 			<div transition:fade={{ duration: 600 }}>
 				<WinnersCourtView {courtView} />
+				{@render matchControls()}
 			</div>
 		{:else}
 			<!-- Widescreen Live Cockpit Layout Grid -->
@@ -461,7 +601,7 @@
 				<div class="w-full min-w-0 space-y-12">
 					<!-- Schedule Section -->
 					<div class="relative w-full" in:fade={{ duration: 800 }}>
-						<Schedule {courtView} />
+						<Schedule {courtView} {matchControls} />
 					</div>
 
 					<!-- Playoff Standings (Horizontal bar if active) -->
@@ -662,202 +802,123 @@
 		{/if}
 	</div>
 
-	<!-- CONTROL CENTER (Static flow element below content) -->
-	<div id="tournament-tools" class="mt-8 mb-4 flex w-full justify-center">
-		<div class="w-full rounded-lg border border-border bg-card p-4">
-			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-				<h2 class="text-lg font-bold">Tournament controls</h2>
-				<button
-					class="control-button control-secondary min-h-11 px-3"
-					type="button"
-					disabled={isSyncing}
-					bind:this={qrTrigger}
-					onclick={openQr}>Show QR code</button
-				>
-			</div>
-			<dialog
-				bind:this={qrDialog}
-				onclose={() => qrTrigger?.focus({ preventScroll: true })}
-				aria-labelledby="follow-qr-title"
-				class="m-auto max-h-[90dvh] w-[min(24rem,92vw)] overflow-auto rounded-xl border border-border bg-card p-5 text-foreground backdrop:bg-black/65"
+	<dialog
+		bind:this={qrDialog}
+		onclose={() => qrTrigger?.focus({ preventScroll: true })}
+		aria-labelledby="follow-qr-title"
+		class="m-auto max-h-[90dvh] w-[min(24rem,92vw)] overflow-auto rounded-xl border border-border bg-card p-5 text-foreground backdrop:bg-black/65"
+	>
+		<h2 id="follow-qr-title" class="text-xl font-semibold">Scan to follow your matches</h2>
+		<p class="my-2 text-sm">
+			Choose your name or team to follow your court and report your result.
+		</p>
+		{#if qrImage}<img
+				src={qrImage}
+				alt="QR code to open Follow me"
+				class="mx-auto my-4 block aspect-square w-full max-w-[min(18rem,45dvh)]"
+			/>{/if}
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<a
+				class="inline-flex min-h-11 items-center underline"
+				href={qrUrl}
+				target="_blank"
+				rel="noreferrer">Open Follow me</a
 			>
-				<h2 id="follow-qr-title" class="text-xl font-semibold">Scan to follow your matches</h2>
-				<p class="my-2 text-sm">
-					Choose your name or team to follow your court and report your result.
-				</p>
-				{#if qrImage}<img
-						src={qrImage}
-						alt="QR code to open Follow me"
-						class="mx-auto my-4 block aspect-square w-full max-w-[min(18rem,45dvh)]"
-					/>{/if}
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<a
-						class="inline-flex min-h-11 items-center underline"
-						href={qrUrl}
-						target="_blank"
-						rel="noreferrer">Open Follow me</a
-					>
-					<form method="dialog">
-						<button type="submit" class="control-button control-secondary min-h-11 px-4"
-							>Close</button
-						>
-					</form>
-				</div>
-			</dialog>
-			<div class="flex flex-wrap items-center justify-center gap-3">
-				<!-- Action Group (Left) -->
-				<div class="flex items-center gap-2">
-					<button
-						type="button"
-						class={cn(
-							'flex h-[44px] w-[44px] shrink-0 items-center justify-center border transition-colors',
-							canUndo
-								? 'border-border bg-muted text-foreground hover:bg-muted'
-								: 'cursor-not-allowed border-border text-muted-foreground opacity-50'
-						)}
-						onclick={handleUndo}
-						disabled={!canUndo}
-						title="Rollback Action"
-						aria-label="Undo last action"
-					>
-						<span class="sr-only">Undo last action</span>
-						<Icons name="undo" size={20} />
-					</button>
-
-					{#if tournament.canAddLatePlayer}
-						<button
-							type="button"
-							class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center gap-3 border border-border bg-muted text-xs font-semibold tracking-normal text-foreground transition-colors hover:bg-white hover:text-foreground md:w-auto md:px-5"
-							aria-label="Add late player"
-							onclick={handleAddLatePlayer}
-						>
-							<Icons name="plus" size={20} />
-							<span class="hidden md:inline">Late Entrant</span>
-						</button>
-					{/if}
-				</div>
-
-				<!-- System Timer (Center) -->
-				<div class="shrink-0">
-					{#if !ts.completedAt}<MatchTimer />{/if}
-				</div>
-
-				<!-- System Controls (Right) -->
-				<div class="flex items-center gap-2">
-					<Popover.Root bind:open={showSettings}>
-						<Popover.Trigger
-							class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center border border-border bg-muted text-foreground transition-colors hover:bg-muted data-[state=open]:bg-white data-[state=open]:text-foreground"
-							title="Display Preferences"
-							aria-label="Display preferences"
-						>
-							<Icons name="settings" size={20} />
-						</Popover.Trigger>
-						<Popover.Portal>
-							<Popover.Content
-								side="top"
-								align="end"
-								sideOffset={20}
-								class="animate-in fade-in z-[500] max-h-[80dvh] w-[calc(100vw-2rem)] max-w-80 overflow-y-auto border border-foreground bg-popover p-6 text-popover-foreground shadow-lg duration-150"
-							>
-								<div class="space-y-10">
-									<div class="space-y-6">
-										<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
-											Grid Configuration
-										</h4>
-										<div class="grid grid-cols-5 gap-2 border border-border bg-muted/40 p-2">
-											{#each [0, 1, 2, 3, 4] as num}
-												<button
-													type="button"
-													onclick={() => tournament.updateField('gridColumns', num)}
-													class={cn(
-														'h-[48px] cursor-pointer text-xs font-semibold transition-colors',
-														ts.gridColumns === num
-															? 'bg-mint text-foreground shadow-xl'
-															: 'text-muted-foreground hover:text-foreground'
-													)}
-												>
-													{num === 0 ? 'AUTO' : num}
-												</button>
-											{/each}
-										</div>
-									</div>
-
-									<div class="space-y-6">
-										<div class="flex items-center justify-between">
-											<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
-												Display Scale
-											</h4>
-											<span class="text-xs font-semibold tracking-normal text-foreground"
-												>{ts.textSize}%</span
-											>
-										</div>
-										<Slider.Root
-											type="single"
-											value={ts.textSize}
-											onValueChange={(v) => tournament.updateField('textSize', v)}
-											min={50}
-											max={350}
-											step={10}
-											class="relative flex w-full touch-none items-center py-2 select-none"
-										>
-											<span
-												class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-foreground/10"
-											>
-												<Slider.Range class="absolute h-full bg-foreground" />
-											</span>
-											<Slider.Thumb
-												index={0}
-												class="block h-6 w-6 cursor-pointer rounded-full bg-foreground shadow-sm transition-transform outline-none active:scale-95"
-											/>
-										</Slider.Root>
-									</div>
-								</div>
-							</Popover.Content>
-						</Popover.Portal>
-					</Popover.Root>
-
-					<button
-						type="button"
-						onclick={() => handleCloudSync()}
-						disabled={isSyncing}
-						class="control-button control-primary control-icon flex h-11 shrink-0 items-center gap-2 px-3 disabled:opacity-50"
-						title="Share link"
-						aria-label="Share link"
-					>
-						<Icons name="cloud" size={18} class="md:hidden" />
-						<span>{isSyncing ? 'Syncing…' : isAutoSyncing ? 'Saving…' : 'Share link'}</span>
-					</button>
-
-					{#if !ts.completedAt}
-						<button
-							type="button"
-							class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center border border-border bg-mint text-foreground transition-colors hover:border-white"
-							onclick={handleEnd}
-							title="Finalize Tournament"
-							aria-label="Finish tournament"
-						>
-							<span class="sr-only">Finish tournament</span>
-							<Icons name="trophy" size={24} />
-						</button>
-					{/if}
-
-					<button
-						type="button"
-						class="control-button control-danger control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center border border-border bg-muted text-muted-foreground transition-colors hover:border-destructive hover:bg-destructive/15 hover:text-destructive"
-						onclick={handleReset}
-						title="System Reset"
-						aria-label="Reset tournament"
-					>
-						<span class="sr-only">Reset tournament</span>
-						<Icons name="refresh" size={20} />
-					</button>
-				</div>
-			</div>
+			<form method="dialog">
+				<button type="submit" class="control-button control-secondary min-h-11 px-4">Close</button>
+			</form>
 		</div>
-	</div>
+	</dialog>
 </div>
 
 <style>
+	#tournament-tools {
+		container-type: inline-size;
+		scroll-margin-top: 5rem;
+	}
+	.match-control-bar {
+		border: 1px solid var(--border);
+		border-radius: var(--control-radius);
+		background: var(--card);
+	}
+	.clock-sharing,
+	.share-actions,
+	.match-actions {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+	.clock-sharing {
+		padding: 0.375rem 0.5rem;
+		justify-content: space-between;
+		gap: 0.25rem;
+	}
+	.share-actions {
+		margin-inline-start: auto;
+		gap: 0.25rem;
+	}
+	.share-actions .control-button {
+		padding: 0.5rem 0.75rem;
+		min-height: 44px;
+	}
+	.match-actions {
+		border-top: 1px solid var(--border);
+		padding: 0.25rem;
+	}
+	.match-control-bar :global(.match-tool) {
+		display: inline-flex;
+		flex: 1 0 auto;
+		min-width: 44px;
+		white-space: nowrap;
+		min-height: 48px;
+		align-items: center;
+		justify-content: center;
+		flex-direction: column;
+		gap: 0.125rem;
+		padding: 0.25rem;
+		border-radius: var(--control-radius);
+		font-size: 0.75rem;
+		font-weight: 600;
+		color: var(--muted-foreground);
+	}
+	.match-control-bar :global(.match-tool:not(:disabled):hover),
+	.match-control-bar :global(.match-tool[data-state='open']) {
+		background: var(--muted);
+		color: var(--foreground);
+	}
+	.match-control-bar :global(.match-tool:disabled) {
+		opacity: 0.45;
+	}
+	.match-control-bar :global(.match-tool:focus-visible) {
+		outline: 2px solid var(--ring);
+		outline-offset: -2px;
+	}
+	.match-control-bar .qr-trigger {
+		min-width: 44px;
+		flex: none;
+		color: var(--accent-ink);
+	}
+	.match-control-bar .reset-tool:hover:not(:disabled) {
+		color: var(--destructive);
+	}
+	@container (min-width: 44rem) {
+		.match-control-bar {
+			display: flex;
+			align-items: center;
+		}
+		.clock-sharing {
+			flex: 1;
+		}
+		.match-actions {
+			border-top: 0;
+			border-inline-start: 1px solid var(--border);
+		}
+		.match-actions :global(.match-tool) {
+			min-width: 3.5rem;
+			padding-inline: 0.625rem;
+		}
+	}
+
 	:global(html:has(dialog:modal)) {
 		overflow: hidden;
 		scroll-behavior: auto;

@@ -1,3 +1,4 @@
+import { get, writable } from 'svelte/store';
 import { fixedSetupRounds, setupStartError } from '../../booking';
 import { createId } from '$lib/shared/utils';
 import { tournament } from '$lib/stores/tournament.svelte';
@@ -7,14 +8,43 @@ import { rankedStandings, usesIndividualStandings } from '../../scoring/playerSt
 import { saveToHistory } from '../../history/repository';
 import { generateMexicanoFirstRound, generateTeamMexicanoFirstRound } from '../../scoring';
 
+export const startingTournament = writable(false);
+
+export function showRoundReady(
+	round: { number: number; name?: string; matches: { court: number }[] },
+	previous: string
+) {
+	const courts = new Set(round.matches.map((match) => match.court)).size;
+	const label = round.name || `Round ${round.number}`;
+	showToast(`${label} is ready`, {
+		type: 'success',
+		detail: `${previous} · ${courts} ${courts === 1 ? 'court' : 'courts'}`
+	});
+}
+
 /**
  * Generate tournament schedule.
  * Updates global tournament store and triggers count.
  */
 export async function generateSchedule(): Promise<any> {
-	if (tournament.state.isLocked) return null;
+	if (tournament.state.isLocked || get(startingTournament)) return null;
+	startingTournament.set(true);
+	const path = window.location.pathname;
+	try {
+		await showCountdown();
+		if (window.location.pathname !== path || tournament.state.isLocked) return null;
+		return await generateDraw();
+	} catch (error) {
+		console.error('Could not start the tournament', error);
+		showToast('Could not start the tournament. Check the setup and try again.', 'error');
+		return null;
+	} finally {
+		startingTournament.set(false);
+	}
+}
+
+async function generateDraw() {
 	// Validate the current roster after the countdown, immediately before creating the draw.
-	await showCountdown();
 	const state = tournament.state;
 	if (state.isLocked) return null;
 	const isTeam =
@@ -27,6 +57,7 @@ export async function generateSchedule(): Promise<any> {
 	const playersNeededPerCourt = isTeam || state.format === 'bracket' ? 2 : 4;
 
 	let effectiveCourts = state.courts;
+	let startDetail = 'Tournament started';
 	if (state.format === 'division') {
 		effectiveCourts = state.divisions
 			? state.divisions.reduce((sum: number, div: any) => sum + Math.max(1, div.courts ?? 0), 0)
@@ -39,15 +70,49 @@ export async function generateSchedule(): Promise<any> {
 		if (state.format !== 'division') {
 			const oldCourts = state.courts;
 			effectiveCourts = maxPossibleCourts;
-			tournament.updateField('courts', maxPossibleCourts);
-			showToast(`Adjusted courts: ${oldCourts} → ${maxPossibleCourts}`);
+			startDetail = `Courts reduced from ${oldCourts} to ${maxPossibleCourts}`;
 		} else {
-			showToast(`Warning: Limited teams means some courts may be empty!`, 'warning');
+			startDetail = 'Some courts will be empty this round';
 		}
 	}
 
-	// Pre-generation setup
+	let generatedSchedule: any[];
+	let generatedAllRounds: any[] | null = null;
+	let bracket, winnersCourt;
+
+	if (['americano', 'team', 'division'].includes(state.format)) {
+		generatedAllRounds = fixedSetupRounds({ ...state, courts: effectiveCourts });
+		generatedSchedule = [generatedAllRounds[0]];
+	} else if (state.format === 'bracket') {
+		const teams = state.players.map((p) => ({ id: p.id, name: p.name }));
+		const { generateBracket } = await import('../../bracket/bracketGeneration');
+		bracket = generateBracket(teams);
+		generatedSchedule = [];
+	} else if (state.format === 'winners-court') {
+		const { generateWinnersCourt } = await import('../../winnersCourt/winnersCourtCore');
+		const wcPlayers = state.players.map((p) => ({ id: p.id, name: p.name, side: null }));
+		winnersCourt = generateWinnersCourt(wcPlayers, {
+			poolCount: 1,
+			courtsPerPool: { A: Math.floor(state.players.length / 4) },
+			twist: state.winnersCourt?.twist ?? true
+		});
+		generatedSchedule = [];
+	} else if (state.format === 'teamMexicano') {
+		generatedSchedule = generateTeamMexicanoFirstRound(state.players, effectiveCourts) as any[];
+		generatedAllRounds = null;
+	} else {
+		generatedSchedule = generateMexicanoFirstRound(
+			state.players as any[],
+			effectiveCourts,
+			state.preferredPartners as any[]
+		) as any[];
+		generatedAllRounds = null;
+	}
+
+	// Commit the draw after generation succeeds.
 	tournament.snapshot();
+	if (state.format !== 'division' && state.courts !== effectiveCourts)
+		tournament.updateField('courts', effectiveCourts);
 	tournament.updateField('tournamentId', createId());
 	tournament.updateField('completedAt', null);
 	tournament.updateField('currentRound', 1);
@@ -72,39 +137,8 @@ export async function generateSchedule(): Promise<any> {
 		}))
 	);
 
-	let generatedSchedule: any[];
-	let generatedAllRounds: any[] | null = null;
-
-	if (['americano', 'team', 'division'].includes(state.format)) {
-		generatedAllRounds = fixedSetupRounds(state);
-		generatedSchedule = [generatedAllRounds[0]];
-	} else if (state.format === 'bracket') {
-		const teams = state.players.map((p) => ({ id: p.id, name: p.name }));
-		const { generateBracket } = await import('../../bracket/bracketGeneration');
-		tournament.updateField('bracket', generateBracket(teams));
-		generatedSchedule = [];
-	} else if (state.format === 'winners-court') {
-		const { generateWinnersCourt } = await import('../../winnersCourt/winnersCourtCore');
-		const wcPlayers = state.players.map((p) => ({ id: p.id, name: p.name, side: null }));
-		const winnersCourt = generateWinnersCourt(wcPlayers, {
-			poolCount: 1,
-			courtsPerPool: { A: Math.floor(state.players.length / 4) },
-			twist: state.winnersCourt?.twist ?? true
-		});
-		tournament.updateField('winnersCourt', winnersCourt);
-		generatedSchedule = [];
-	} else if (state.format === 'teamMexicano') {
-		generatedSchedule = generateTeamMexicanoFirstRound(state.players, effectiveCourts) as any[];
-		generatedAllRounds = null;
-	} else {
-		generatedSchedule = generateMexicanoFirstRound(
-			state.players as any[],
-			effectiveCourts,
-			state.preferredPartners as any[]
-		) as any[];
-		generatedAllRounds = null;
-	}
-
+	if (bracket) tournament.updateField('bracket', bracket);
+	if (winnersCourt) tournament.updateField('winnersCourt', winnersCourt);
 	tournament.updateField('schedule', generatedSchedule);
 	tournament.updateField('allRounds', generatedAllRounds);
 	tournament.updateField('isLocked', true);
@@ -119,7 +153,12 @@ export async function generateSchedule(): Promise<any> {
 	tournament.updateField('sessionStartedAt', Date.now());
 	tournament.save();
 
-	showToast(`🎾 Tournament started! Round 1 ready`, 'success');
+	if (generatedSchedule[0]) showRoundReady(generatedSchedule[0], startDetail);
+	else
+		showToast(state.format === 'bracket' ? 'The bracket is ready' : 'Round 1 is ready', {
+			type: 'success',
+			detail: startDetail
+		});
 
 	return {
 		schedule: generatedSchedule,
@@ -163,12 +202,13 @@ export function endTournament(showFinalStandingsCallback?: (standings: any[]) =>
 		'Save the final standings to history?',
 		'Finish & Celebrate',
 		() => {
-			const error = tournament.finishTournament();
+			const error = tournament.finishTournament((finished) =>
+				saveToHistory(finished as unknown as Parameters<typeof saveToHistory>[0])
+			);
 			if (error) {
 				showToast(error, 'error');
 				return;
 			}
-			saveToHistory(tournament.state as any);
 			showToast('Tournament saved to history', 'success');
 			showFinalStandingsCallback?.(rankedStandings(tournament.state));
 		}

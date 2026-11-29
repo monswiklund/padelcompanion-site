@@ -3,6 +3,7 @@
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 	import Header from '$lib/components/Header.svelte';
+	import Snackbar from '$lib/components/Snackbar.svelte';
 	import Footer from '$lib/components/Footer.svelte';
 	import { activeModal } from '$lib/tournament/core/modals';
 	import { fade, scale } from 'svelte/transition';
@@ -47,6 +48,8 @@
 	</main>
 	{#if !tvMode}<Footer />{/if}
 </div>
+
+<Snackbar />
 
 <Dialog.Root {open} onOpenChange={handleOpenChange}>
 	<Dialog.Portal>
