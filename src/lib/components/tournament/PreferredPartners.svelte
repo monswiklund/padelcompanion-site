@@ -28,14 +28,16 @@
 	let p2 = $state<string | number>('');
 
 	function getAvailablePlayers(currentSelection: string | number | null) {
-		const pairedIds = new Set<string | number>();
+		const pairedIds = new Set<string>();
 		pairs.forEach((p) => {
-			pairedIds.add(p.player1Id);
-			pairedIds.add(p.player2Id);
+			pairedIds.add(String(p.player1Id));
+			pairedIds.add(String(p.player2Id));
 		});
 
-		return players.filter((p) => !pairedIds.has(p.id) || p.id === currentSelection);
+		return players.filter((p) => !pairedIds.has(String(p.id)) || String(p.id) === currentSelection);
 	}
+
+	const unpaired = $derived(getAvailablePlayers(null));
 
 	function handleAdd() {
 		if (p1 && p2 && p1 !== p2) {
@@ -48,7 +50,7 @@
 	}
 
 	function getPlayerName(id: string | number) {
-		return players.find((p) => p.id === id)?.name || 'Unknown';
+		return players.find((p) => String(p.id) === String(id))?.name || 'Unknown';
 	}
 </script>
 
@@ -82,6 +84,12 @@
 
 			<!-- List -->
 			{#if pairs.length > 0}
+				{#if unpaired.length === 1}
+					<p class="text-sm text-muted-foreground">
+						{unpaired[0].name} has no free partner and cannot play. Add another player or remove a fixed
+						pair so everyone can rotate.
+					</p>
+				{/if}
 				<ul class="mb-4 space-y-2">
 					{#each pairs as pair (pair.id)}
 						<li
@@ -125,7 +133,7 @@
 									sideOffset={4}
 								>
 									<Select.Viewport>
-										{#each getAvailablePlayers(p1).filter((p) => p.id !== p2) as p}
+										{#each getAvailablePlayers(p1).filter((p) => String(p.id) !== p2) as p}
 											<Select.Item
 												value={p.id.toString()}
 												label={p.name}
@@ -154,7 +162,7 @@
 									sideOffset={4}
 								>
 									<Select.Viewport>
-										{#each getAvailablePlayers(p2).filter((p) => p.id !== p1) as p}
+										{#each getAvailablePlayers(p2).filter((p) => String(p.id) !== p1) as p}
 											<Select.Item
 												value={p.id.toString()}
 												label={p.name}

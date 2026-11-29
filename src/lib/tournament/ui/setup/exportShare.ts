@@ -1,3 +1,4 @@
+import { rankedStandings, standingMetric } from '../../scoring/playerStats';
 import type { TournamentState } from '../../core/state';
 import { state as globalState } from '../../core/state';
 import {
@@ -151,9 +152,21 @@ export async function shareTournamentData(): Promise<boolean> {
  * Copy leaderboard to clipboard.
  */
 export async function copyLeaderboardToClipboard(
-	state: Pick<TournamentState, 'leaderboard' | 'tournamentName'>
+	state: Pick<
+		TournamentState,
+		| 'leaderboard'
+		| 'tournamentName'
+		| 'format'
+		| 'rankingCriteria'
+		| 'hideLeaderboard'
+		| 'tiebreaker'
+	>
 ): Promise<boolean> {
-	const lines = state.leaderboard.map((p, i) => `${i + 1}. ${p.name}: ${p.points || 0} pts`);
+	const lines = rankedStandings(state).map((p) =>
+		state.hideLeaderboard
+			? p.name
+			: `${state.format === 'division' ? (p.division || 'A') + ' · ' : ''}${p.currentRank}. ${p.name}: ${standingMetric(p, state.format === 'division' ? 'matchPoints' : state.rankingCriteria)}`
+	);
 
 	const text = `${state.tournamentName || 'Tournament'}\n${'='.repeat(20)}\n${lines.join('\n')}`;
 

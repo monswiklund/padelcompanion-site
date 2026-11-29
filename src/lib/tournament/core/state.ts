@@ -40,6 +40,7 @@ export interface Match {
 }
 
 export interface Round {
+	qualifierChoices?: (string | number)[];
 	number: number;
 	name?: string;
 	completed?: boolean;

@@ -7,6 +7,7 @@ import type { StoredTournamentSnapshot, TournamentSession } from '../types/tourn
 const { Pool } = pg;
 
 export interface SessionStore {
+	replaceSession(previous: TournamentSession, next: TournamentSession): Promise<boolean>;
 	saveSession(session: TournamentSession): Promise<void>;
 	getSession(id: string): Promise<TournamentSession | null>;
 	getSessionByShareCode(code: string): Promise<TournamentSession | null>;
@@ -47,6 +48,20 @@ class PostgresStore implements SessionStore {
 			session.updatedAt,
 			session.lastIp
 		]);
+	}
+
+	async replaceSession(previous: TournamentSession, next: TournamentSession) {
+		const result = await this.pool.query(
+			'UPDATE tournament_sessions SET snapshot = $1, updated_at = $2, last_ip = $3 WHERE id = $4 AND snapshot = $5::jsonb',
+			[
+				JSON.stringify(next.snapshot),
+				next.updatedAt,
+				next.lastIp,
+				next.id,
+				JSON.stringify(previous.snapshot)
+			]
+		);
+		return result.rowCount === 1;
 	}
 
 	async getSession(id: string): Promise<TournamentSession | null> {
@@ -127,6 +142,18 @@ class FileStore implements SessionStore {
 	async saveSession(session: TournamentSession): Promise<void> {
 		this.data[session.id] = session;
 		this.save();
+	}
+
+	async replaceSession(previous: TournamentSession, next: TournamentSession) {
+		if (this.data[next.id] !== previous) return false;
+		this.data[next.id] = next;
+		try {
+			this.save();
+		} catch (error) {
+			this.data[next.id] = previous;
+			throw error;
+		}
+		return true;
 	}
 
 	async getSession(id: string): Promise<TournamentSession | null> {

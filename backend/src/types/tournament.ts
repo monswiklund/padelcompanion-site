@@ -1,3 +1,4 @@
+import type { ScoreReport } from '../../../src/lib/tournament/scoring/playerReports.ts';
 export interface Player {
 	id: string;
 	name: string;
@@ -26,7 +27,9 @@ export interface TournamentSnapshotEnvelope {
 	state: TournamentSnapshot;
 }
 
-export type StoredTournamentSnapshot = TournamentSnapshot | TournamentSnapshotEnvelope;
+export type StoredTournamentSnapshot = (TournamentSnapshot | TournamentSnapshotEnvelope) & {
+	playerReports?: ScoreReport[];
+};
 
 export interface TournamentSession {
 	id: string;

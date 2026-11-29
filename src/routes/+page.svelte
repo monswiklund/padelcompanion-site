@@ -119,7 +119,7 @@
 	<section id="formats" class="page-shell section-space">
 		<div class="section-intro">
 			<h2 class="section-heading">Choose your format.</h2>
-			<p class="max-w-md text-base leading-7 text-muted-foreground">
+			<p class="max-w-md text-base leading-7 text-secondary-foreground">
 				A relaxed social session or a competitive final. There’s a format for both.
 			</p>
 		</div>
@@ -127,18 +127,19 @@
 			{#each formats as format}
 				<a href={format.href} class="format-card group">
 					<h3 class="text-xl font-semibold">{format.name}</h3>
-					<p class="mt-3 text-sm leading-6 text-muted-foreground">{format.description}</p>
-					<span class="mt-6 flex items-center justify-between text-sm font-semibold"
-						>Explore format <span
-							aria-hidden="true"
-							class="transition-transform group-hover:translate-x-1"
+					<p class="mt-3 text-base leading-6 text-secondary-foreground">{format.description}</p>
+					<span
+						class="mt-6 flex items-center justify-between text-sm font-semibold text-accent-ink"
+					>
+						<span class="underline underline-offset-4">Explore format</span>
+						<span aria-hidden="true" class="transition-transform group-hover:translate-x-1"
 							><Icons name="arrow-right" size={16} /></span
 						></span
 					></a
 				>
 			{/each}
 		</div>
-		<p class="mt-5 text-sm text-muted-foreground">
+		<p class="mt-5 text-sm text-secondary-foreground">
 			Prefer a knockout? <a
 				href="/tournament/bracket"
 				class="text-accent-ink underline underline-offset-4">Create a bracket</a
@@ -239,13 +240,13 @@
 		display: flex;
 		flex-direction: column;
 		padding: 1.25rem 0;
-		border-top: 2px solid var(--accent-ink);
-		transition: box-shadow 150ms;
+		border-top: 1px solid var(--border);
 	}
 	.format-card p {
 		flex: 1;
 	}
-	.format-card:hover {
+	.format-card:hover h3,
+	.format-card:focus-visible h3 {
 		color: var(--accent-ink);
 	}
 	.app-section {

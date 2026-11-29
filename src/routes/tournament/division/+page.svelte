@@ -3,12 +3,15 @@
 	import TournamentIdentity from '$lib/components/tournament/TournamentIdentity.svelte';
 	import HistorySection from '$lib/components/tournament/HistorySection.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
+	import { setupStartError } from '$lib/tournament/booking';
+	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
 	import GlassCard from '$lib/components/ui/GlassCard.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Icons from '$lib/components/Icons.svelte';
 
 	import { tournament } from '$lib/stores/tournament.svelte';
+
 	import { generateSchedule } from '$lib/tournament/ui/setup/scheduleGeneration';
 	import { createId } from '$lib/shared/utils';
 	import { fade } from 'svelte/transition';
@@ -17,11 +20,13 @@
 	const tsState = $derived(tournament.state);
 	const isLocked = $derived(tsState.isLocked);
 	const playerCount = $derived(tsState.players.length);
-	const isReadyToGenerate = $derived(playerCount >= 4);
+	const setupError = $derived(setupStartError(tsState));
+	const isReadyToGenerate = $derived(!setupError);
 
 	// Division specific logic
 	const divisions = $derived(tsState.divisions || []);
 
+	let setupReady = $state(false);
 	let activeStep = $state<1 | 2 | 3>(1);
 	let showAdvanced = $state(false);
 
@@ -182,6 +187,7 @@
 		if (divisions.length === 0) {
 			handleAddDivision();
 		}
+		setupReady = true;
 		window.scrollTo({ top: 0, behavior: 'instant' });
 	});
 </script>
@@ -209,7 +215,12 @@
 				<TournamentActiveView />
 			</div>
 		{:else}
-			<div transition:fade={{ duration: 220 }} class="mx-auto max-w-4xl space-y-4">
+			<div
+				inert={!setupReady}
+				aria-busy={!setupReady}
+				transition:fade={{ duration: 220 }}
+				class="mx-auto max-w-4xl space-y-4"
+			>
 				<div class="mb-7 border-b border-border pb-6">
 					<span class="status-chip mb-4 border-success bg-mint text-success">Tournament setup</span>
 					<h1 class="section-heading">
@@ -599,6 +610,12 @@
 
 						<!-- Large Action button at the bottom of the card content -->
 						<div class="mt-4 w-full space-y-3">
+							{#if isReadyToGenerate}<BookingPreview />{:else}<p
+									role="status"
+									class="text-sm font-semibold text-warning-ink"
+								>
+									{setupError}
+								</p>{/if}
 							<Button
 								variant={isReadyToGenerate ? 'shiny' : 'accent'}
 								size="lg"
@@ -609,18 +626,6 @@
 							>
 								Generate Division Schedule
 							</Button>
-
-							{#if !isReadyToGenerate}
-								<div
-									in:fade
-									class="flex items-center justify-center gap-2 border border-warning/20 bg-warning/5 px-3 py-2"
-								>
-									<Icons name="warning" class="h-3.5 w-3.5 shrink-0 text-warning-ink" />
-									<p class="text-xs font-semibold tracking-normal text-warning-ink">
-										Need at least 4 players to start (current: {playerCount})
-									</p>
-								</div>
-							{/if}
 						</div>
 					</div>
 				</GlassCard>

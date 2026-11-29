@@ -11,6 +11,7 @@
 
 	export interface TournamentConfigState {
 		format: 'americano' | 'mexicano' | 'team' | 'teamMexicano' | 'division';
+		balanceByLevel?: boolean;
 		courts: number;
 		scoringMode: 'total' | 'race' | 'time';
 		pointsPerMatch: number;
@@ -78,6 +79,16 @@
 	};
 
 	let isTeamMex = $derived(config.format === 'teamMexicano');
+	const matchupPatterns = $derived(
+		isTeamMex
+			? [
+					{ value: 'optimal', label: 'Optimal' },
+					{ value: 'oneThree', label: '1 vs 3, 2 vs 4' },
+					{ value: 'oneTwo', label: '1 vs 2, 3 vs 4' },
+					{ value: 'oneFour', label: '1 vs 4, 2 vs 3' }
+				]
+			: CONFIG_OPTIONS.pairingStrategy
+	);
 	let isTeam = $derived(config.format === 'team' || isTeamMex);
 	let baseFormat = $derived(
 		isTeamMex ? 'mexicano' : config.format === 'team' ? 'americano' : config.format
@@ -172,6 +183,28 @@
 						onCheckedChange={toggleTeamMexicano}
 						aria-label={baseFormat === 'mexicano' ? 'Team Mexicano' : 'Team Americano'}
 						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-card"
+					>
+						<Switch.Thumb
+							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-white shadow-lg transition-transform duration-300 data-[state=checked]:translate-x-5"
+						/>
+					</Switch.Root>
+				</div>
+			{/if}
+
+			{#if config.format === 'americano'}
+				<div class="flex items-center justify-between gap-3 border-b border-border pb-3">
+					<div>
+						<span class="text-sm font-bold text-foreground">Balance by skill level</span>
+						<p id="skill-balance-hint" class="text-xs text-muted-foreground">
+							Set levels under Players for closer matches. Everyone still partners with everyone.
+						</p>
+					</div>
+					<Switch.Root
+						checked={config.balanceByLevel === true}
+						onCheckedChange={(value) => onChange('balanceByLevel', value)}
+						aria-label="Balance by skill level"
+						aria-describedby="skill-balance-hint"
+						class="relative h-[44px] w-16 shrink-0 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-card"
 					>
 						<Switch.Thumb
 							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-white shadow-lg transition-transform duration-300 data-[state=checked]:translate-x-5"
@@ -329,8 +362,14 @@
 					class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
 				>
 					<div>
-						<span class="text-sm font-bold text-foreground">Partner Repeats</span>
-						<div class="text-xs text-muted-foreground">Max same pair plays</div>
+						<span class="text-sm font-bold text-foreground"
+							>{isTeamMex ? 'Opponent Repeats' : 'Partner Repeats'}</span
+						>
+						<div class="text-xs text-muted-foreground">
+							{isTeamMex
+								? 'Prefer new opponents within the ranking group.'
+								: 'Prefer new partners within the ranking group.'}
+						</div>
 					</div>
 					<Select.Root
 						type="single"
@@ -385,8 +424,7 @@
 							class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 						>
 							<span class="min-w-0 truncate"
-								>{CONFIG_OPTIONS.pairingStrategy.find((o) => o.value === config.pairingStrategy)
-									?.label}</span
+								>{matchupPatterns.find((o) => o.value === config.pairingStrategy)?.label}</span
 							>
 							<span class="shrink-0 text-xs text-muted-foreground"
 								><Icons name="chevron-down" size={16} /></span
@@ -398,7 +436,7 @@
 								sideOffset={4}
 							>
 								<Select.Viewport>
-									{#each CONFIG_OPTIONS.pairingStrategy as o}
+									{#each matchupPatterns as o}
 										<Select.Item
 											value={o.value}
 											label={o.label}
@@ -417,7 +455,9 @@
 				<div class="flex items-center justify-between py-1">
 					<div>
 						<span class="text-sm font-bold text-foreground">Strict Pattern</span>
-						<div class="text-xs text-muted-foreground">Force pattern pairings</div>
+						<div class="text-xs text-muted-foreground">
+							Use the chosen ranking pattern even when a matchup repeats.
+						</div>
 					</div>
 					<Switch.Root
 						checked={config.strictStrategy && config.pairingStrategy !== 'optimal'}

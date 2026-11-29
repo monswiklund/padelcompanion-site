@@ -37,11 +37,8 @@ export function buildTournamentShareUrl(shareCode: string): string {
 	const normalizedCode = shareCode.trim().toUpperCase();
 	if (!normalizedCode) return '';
 
-	if (typeof window === 'undefined') {
-		return `/tournament/session/${encodeURIComponent(normalizedCode)}/`;
-	}
-
-	return `${window.location.origin}/tournament/session/${encodeURIComponent(normalizedCode)}/`;
+	const path = '/tournament/session/?' + new URLSearchParams({ code: normalizedCode });
+	return typeof window === 'undefined' ? path : new URL(path, window.location.origin).href;
 }
 
 export function isRememberedTournamentRoute(pathname: string): boolean {

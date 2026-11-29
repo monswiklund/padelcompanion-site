@@ -11,13 +11,18 @@ export function rateLimiter(req: IncomingMessage, res: ServerResponse, next: () 
 	const ip = req.socket.remoteAddress || 'unknown';
 	const now = Date.now();
 	const windowMs = 60000; // 1 minute
-	const maxRequests = parseInt(process.env.RATE_LIMIT_MAX || '100', 10);
+	// A venue's players can share one IP and poll the draw every four seconds.
+	const polling =
+		req.method === 'GET' &&
+		/^\/api\/tournament-sessions\/[a-z0-9]+(?:\/reports)?$/i.test(req.url ?? '');
+	const bucket = polling ? 'live-read:' + ip : ip;
+	const maxRequests = parseInt(process.env.RATE_LIMIT_MAX || (polling ? '3600' : '100'), 10);
 
-	let info = limits.get(ip);
+	let info = limits.get(bucket);
 
 	if (!info || now > info.resetTime) {
 		info = { count: 0, resetTime: now + windowMs };
-		limits.set(ip, info);
+		limits.set(bucket, info);
 	}
 
 	info.count++;

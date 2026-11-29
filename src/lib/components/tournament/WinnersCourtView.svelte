@@ -1,12 +1,24 @@
 <script lang="ts">
+	import PadelCourt from './PadelCourt.svelte';
+	import type { Snippet } from 'svelte';
+	import type { ReportingMatch } from '$lib/tournament/scoring/playerReports';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import { cn } from '$lib/shared/utils';
 	import { fade, scale } from 'svelte/transition';
 
 	let {
 		state: externalState,
-		readOnly = false
-	}: { state?: typeof tournament.state; readOnly?: boolean } = $props();
+		readOnly = false,
+		courtView = false,
+		reportMatch,
+		reportForm
+	}: {
+		state?: typeof tournament.state;
+		readOnly?: boolean;
+		courtView?: boolean;
+		reportMatch?: ReportingMatch | null;
+		reportForm?: Snippet;
+	} = $props();
 	const ts = $derived(externalState ?? tournament.state);
 	const disabled = $derived(readOnly || !!ts.completedAt);
 	const winnersCourt = $derived(ts.winnersCourt);
@@ -67,6 +79,9 @@
 			<div class="grid grid-cols-1 gap-6 md:gap-8 lg:grid-cols-2 xl:grid-cols-3">
 				{#each sideState.courts as court, cIdx}
 					<div
+						id={courtView && reportMatch?.pool === side && reportMatch?.index === cIdx
+							? 'my-match'
+							: undefined}
 						class="flex flex-col space-y-2 rounded-md border border-t-[3px] border-border border-t-accent bg-card p-4"
 					>
 						<div
@@ -81,58 +96,77 @@
 							{/if}
 						</div>
 
-						<div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-							<!-- Team 1 -->
-							<button
-								class={cn(
-									'group/team relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md border p-3 text-right transition-all',
-									court.winner === 1
-										? 'border-foreground bg-mint text-foreground shadow-sm'
-										: 'border-border bg-foreground/[0.03] text-foreground/75 hover:border-foreground/25 hover:bg-foreground/[0.06]'
-								)}
-								{disabled}
-								aria-pressed={court.winner === 1}
-								onclick={() => handleResult(side, cIdx, 1)}
-							>
-								<span
+						{#if courtView && reportForm && reportMatch?.pool === side && reportMatch?.index === cIdx}
+							{@render reportForm()}
+						{:else if courtView}
+							<PadelCourt team1={court.team1} team2={court.team2}>
+								{#snippet control(n)}
+									{#if disabled}<strong>{court.winner === n ? 'Won' : '–'}</strong>
+									{:else}<button
+											type="button"
+											aria-label={'Team ' + n + ' won'}
+											aria-pressed={court.winner === n}
+											onclick={() => handleResult(side, cIdx, n)}>Won</button
+										>{/if}
+								{/snippet}
+							</PadelCourt>
+						{:else}
+							<div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+								<!-- Team 1 -->
+								<button
 									class={cn(
-										'mb-1 text-xs font-semibold tracking-normal ',
-										court.winner === 1 ? 'text-accent-ink' : 'text-muted-foreground'
-									)}>Team 1</span
+										'group/team relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md border p-3 text-right transition-all',
+										court.winner === 1
+											? 'border-foreground bg-mint text-foreground shadow-sm'
+											: 'border-border bg-foreground/[0.03] text-foreground/75 hover:border-foreground/25 hover:bg-foreground/[0.06]'
+									)}
+									{disabled}
+									aria-pressed={court.winner === 1}
+									onclick={() => handleResult(side, cIdx, 1)}
 								>
-								<span class="block w-full text-sm font-bold tracking-normal break-words">
-									{court.team1.map((p: any) => p.name).join(' / ')}
-								</span>
-							</button>
+									<span
+										class={cn(
+											'mb-1 text-xs font-semibold tracking-normal ',
+											court.winner === 1 ? 'text-accent-ink' : 'text-muted-foreground'
+										)}>Team 1</span
+									>
+									<span class="block w-full text-sm font-bold tracking-normal break-words">
+										{court.team1.map((p: any) => p.name).join(' / ')}
+									</span>
+								</button>
 
-							<!-- VS Divider (Middle) -->
-							<div class="flex items-center justify-center px-1">
-								<span class="text-xs font-semibold tracking-normal text-muted-foreground">VS</span>
+								<!-- VS Divider (Middle) -->
+								<div class="flex items-center justify-center px-1">
+									<span class="text-xs font-semibold tracking-normal text-muted-foreground">VS</span
+									>
+								</div>
+
+								<!-- Team 2 -->
+								<button
+									class={cn(
+										'group/team relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md border p-3 text-left transition-all',
+										court.winner === 2
+											? 'border-foreground bg-mint text-foreground shadow-sm'
+											: 'border-border bg-foreground/[0.03] text-foreground/75 hover:border-foreground/25 hover:bg-foreground/[0.06]'
+									)}
+									{disabled}
+									aria-pressed={court.winner === 2}
+									onclick={() => handleResult(side, cIdx, 2)}
+								>
+									<span
+										class={cn(
+											'mb-1 text-xs font-semibold tracking-normal ',
+											court.winner === 2 ? 'text-accent-ink' : 'text-muted-foreground'
+										)}>Team 2</span
+									>
+									<span
+										class="block w-full text-left text-sm font-bold tracking-normal break-words"
+									>
+										{court.team2.map((p: any) => p.name).join(' / ')}
+									</span>
+								</button>
 							</div>
-
-							<!-- Team 2 -->
-							<button
-								class={cn(
-									'group/team relative flex w-full cursor-pointer flex-col justify-center overflow-hidden rounded-md border p-3 text-left transition-all',
-									court.winner === 2
-										? 'border-foreground bg-mint text-foreground shadow-sm'
-										: 'border-border bg-foreground/[0.03] text-foreground/75 hover:border-foreground/25 hover:bg-foreground/[0.06]'
-								)}
-								{disabled}
-								aria-pressed={court.winner === 2}
-								onclick={() => handleResult(side, cIdx, 2)}
-							>
-								<span
-									class={cn(
-										'mb-1 text-xs font-semibold tracking-normal ',
-										court.winner === 2 ? 'text-accent-ink' : 'text-muted-foreground'
-									)}>Team 2</span
-								>
-								<span class="block w-full text-left text-sm font-bold tracking-normal break-words">
-									{court.team2.map((p: any) => p.name).join(' / ')}
-								</span>
-							</button>
-						</div>
+						{/if}
 					</div>
 				{/each}
 

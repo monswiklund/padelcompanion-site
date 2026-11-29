@@ -4,7 +4,8 @@
  */
 
 import { StorageService } from '$lib/shared/storage';
-import { rankDivisionTeams } from '../scoring/playerStats';
+import { rankDivisionTeams, sortLeaderboard } from '../scoring/playerStats';
+import { hasPlayoffWinner, hasValidPlayoffSources } from '../scoring/playoffGenerator';
 import type { TournamentState } from '../core/state';
 
 const HISTORY_KEY = 'padel_history_v1';
@@ -40,16 +41,21 @@ function getHistoryWinner(state: TournamentState): string {
 				winners.get(division)!.push(team.name);
 		}
 		const final = state.schedule?.find((round) => round.name === 'Final');
+		const semifinals =
+			state.schedule
+				?.filter((round) => round.name === 'Semifinal')
+				.flatMap((round) => round.matches) ?? [];
 		for (const match of final?.matches ?? []) {
 			const finalist = match.team1[0];
 			if (!finalist) continue;
 			const division =
 				finalist.division || state.players.find((team) => team.id === finalist.id)?.division || 'A';
 			const { score1, score2 } = match;
-			const winner =
-				score1 == null || score2 == null || score1 === score2
+			const winner = !hasValidPlayoffSources(match, semifinals)
+				? ['Semifinal needs correction']
+				: !hasPlayoffWinner(match)
 					? []
-					: (score1 > score2 ? match.team1 : match.team2).map((team) => team.name);
+					: (score1! > score2! ? match.team1 : match.team2).map((team) => team.name);
 			winners.set(division, winner);
 		}
 		return (
@@ -70,9 +76,7 @@ function getHistoryWinner(state: TournamentState): string {
 			state.bracket?.teams.find((team: any) => team.id === final?.winnerId)?.name || 'No winner'
 		);
 	}
-	return (
-		[...state.leaderboard].sort((a, b) => (b.points || 0) - (a.points || 0))[0]?.name || 'No winner'
-	);
+	return sortLeaderboard(state.leaderboard, state.rankingCriteria)[0]?.name || 'No winner';
 }
 
 /**

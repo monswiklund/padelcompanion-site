@@ -9,6 +9,7 @@ export interface WCPlayer {
 	id: string;
 	name: string;
 	side: string | null;
+	rotationCredit?: number;
 }
 
 export interface WCCourt {
@@ -155,6 +156,27 @@ export function allCourtsComplete(state: WinnersCourtState, side: string): boole
 	return state.sides[side].courts.every((c) => c.winner !== null);
 }
 
+/** Count actual court appearances; the entry credit only affects the rest queue. */
+function appearances(history: WCRoundHistory[]) {
+	const played = new Map<string, number>();
+	for (const round of history) {
+		for (const court of round.courts) {
+			for (const p of [...court.team1, ...court.team2])
+				played.set(p.id, (played.get(p.id) ?? 0) + 1);
+		}
+	}
+	return played;
+}
+
+export function queueLatePlayer(pool: WCSideState, player: WCPlayer) {
+	const played = appearances(pool.history);
+	const roster = [...pool.queue, ...pool.courts.flatMap((c) => [...c.team1, ...c.team2])];
+	const rotationCredit = Math.min(
+		...roster.map((p) => (played.get(p.id) ?? 0) + (p.rotationCredit ?? 0))
+	);
+	pool.queue.push({ ...player, rotationCredit });
+}
+
 /**
  * Advance to the next round (winners move up, losers move down).
  * Returns new state or error.
@@ -195,27 +217,90 @@ export function advanceRound(
 		}
 	];
 
-	// Promote winners to top court, demote losers
-	let processingWinners = [...winners];
-	let processingLosers = [...losers];
-
-	if (state.twist) {
-		// Twist logic: Split partners (assuming pairs are adjacent locally)
-		// We take evens and odds to separate partners
-		const twistList = (list: WCPlayer[]) => {
-			if (list.length < 2) return list;
-			const evens = list.filter((_, i) => i % 2 === 0);
-			const odds = list.filter((_, i) => i % 2 === 1);
-			return [...evens, ...odds];
-		};
-
-		processingWinners = twistList(processingWinners);
-		processingLosers = twistList(processingLosers);
+	// Rest rotates before court placement, so a winning streak cannot monopolize a court.
+	const played = appearances(newHistory);
+	const partners = new Map<string, Map<string, number>>();
+	const lastPartner = new Map<string, string>();
+	for (const round of state.twist ? newHistory : []) {
+		for (const court of round.courts) {
+			for (const [a, b] of [court.team1, court.team2]) {
+				for (const [player, partner] of [
+					[a, b],
+					[b, a]
+				]) {
+					const counts = partners.get(player.id) ?? new Map<string, number>();
+					counts.set(partner.id, (counts.get(partner.id) ?? 0) + 1);
+					partners.set(player.id, counts);
+					lastPartner.set(player.id, partner.id);
+				}
+			}
+		}
 	}
-
-	const allPlayers = [...processingWinners, ...sideState.queue, ...processingLosers];
 	const courtCount = sideState.courts.length;
-	const { courts: newCourts, queue: newQueue } = createCourts(allPlayers, courtCount);
+	const rotation = [...sideState.queue, ...winners, ...losers].sort(
+		(a, b) =>
+			(played.get(a.id) ?? 0) +
+			(a.rotationCredit ?? 0) -
+			(played.get(b.id) ?? 0) -
+			(b.rotationCredit ?? 0)
+	);
+	const active = new Set(rotation.slice(0, courtCount * 4).map((p) => p.id));
+	const ranked = [...winners, ...sideState.queue, ...losers].filter((p) => active.has(p.id));
+	const newQueue = rotation.slice(courtCount * 4);
+
+	if (!state.twist) {
+		// Keep both halves of a returning team together. A queue entrant can take a resting player's place.
+		const continuing = new Map<string, string>();
+		for (const court of sideState.courts) {
+			for (const [a, b] of [court.team1, court.team2]) {
+				continuing.set(a.id, b.id);
+				continuing.set(b.id, a.id);
+			}
+		}
+		const remaining = new Map(ranked.map((p) => [p.id, p]));
+		const ordered: WCPlayer[] = [];
+		for (const player of ranked) {
+			if (!remaining.delete(player.id)) continue;
+			const partner = remaining.get(continuing.get(player.id) ?? '');
+			const other =
+				partner ?? [...remaining.values()].find((p) => !remaining.has(continuing.get(p.id) ?? ''));
+			if (!other) return { error: 'Incomplete Winners Court roster' };
+			remaining.delete(other.id);
+			ordered.push(player, other);
+		}
+		ranked.splice(0, ranked.length, ...ordered);
+	}
+	const { courts: newCourts } = createCourts(ranked, courtCount);
+	if (state.twist) {
+		for (const court of newCourts) {
+			const [a, b, c, d] = [...court.team1, ...court.team2];
+			const pairings = [
+				[
+					[a, b],
+					[c, d]
+				],
+				[
+					[a, c],
+					[b, d]
+				],
+				[
+					[a, d],
+					[b, c]
+				]
+			];
+			const count = (teams: WCPlayer[][], immediate: boolean) =>
+				teams.reduce(
+					(total, [p, q]) =>
+						total +
+						(immediate
+							? Number(lastPartner.get(p.id) === q.id || lastPartner.get(q.id) === p.id)
+							: (partners.get(p.id)?.get(q.id) ?? 0)),
+					0
+				);
+			pairings.sort((x, y) => count(x, true) - count(y, true) || count(x, false) - count(y, false));
+			[court.team1, court.team2] = pairings[0];
+		}
+	}
 
 	const newSides = { ...state.sides };
 	newSides[side] = {

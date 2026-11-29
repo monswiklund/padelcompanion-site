@@ -1,52 +1,34 @@
-/**
- * Team Mexicano Schedule Generator
- * Dynamic pairing for Team Mexicano format with pairing strategies.
- */
-
+/** Dynamic Team Mexicano pairing and court rotation. */
 import { shuffleArray } from '../../shared/utils';
 
 interface Player {
 	id: string | number;
 	name: string;
 	points?: number;
+	played?: number;
+	rotationCredit?: number;
+	byeCount?: number;
 	playedAgainst?: (string | number)[];
 }
-
 interface Match {
 	court: number;
 	team1: Player[];
 	team2: Player[];
 }
-
 interface Round {
 	number: number;
 	matches: Match[];
 	byes: Player[];
 }
+type Pair = [Player, Player];
 
-/**
- * Generate Team Mexicano first round.
- */
 export function generateTeamMexicanoFirstRound(players: Player[], courts: number): Round[] {
-	const teams: Player[] = [...players];
+	const teams = [...players];
 	shuffleArray(teams);
-
-	const matches: Match[] = [];
-	const playersInMatches = new Set<string | number>();
-
-	for (let i = 0; i < teams.length - 1 && matches.length < courts; i += 2) {
-		matches.push({
-			court: matches.length + 1,
-			team1: [teams[i]],
-			team2: [teams[i + 1]]
-		});
-		playersInMatches.add(teams[i].id);
-		playersInMatches.add(teams[i + 1].id);
-	}
-
-	const byes = teams.filter((t) => !playersInMatches.has(t.id));
-
-	return [{ number: 1, matches, byes }];
+	const selected = teams.slice(0, Math.max(0, Math.floor(courts)) * 2);
+	const pairs: Pair[] = [];
+	for (let i = 0; i < selected.length - 1; i += 2) pairs.push([selected[i], selected[i + 1]]);
+	return [toRound(players, pairs, 1)];
 }
 
 export interface TeamMexicanoNextRoundConfig {
@@ -56,109 +38,56 @@ export interface TeamMexicanoNextRoundConfig {
 	scheduleLength?: number;
 	pairingStrategy?: 'optimal' | 'oneThree' | 'oneTwo' | 'oneFour';
 	maxRepeats?: number;
+	strictStrategy?: boolean;
 }
-
-/**
- * Get repeat count between two teams.
- */
-function getRepeatCount(team1: Player, team2: Player, leaderboard: Player[]): number {
-	const t1 = leaderboard.find((t) => t.id === team1.id);
-	if (!t1?.playedAgainst) return 0;
-	return t1.playedAgainst.filter((id) => id === team2.id).length;
+const compareScores = (a: number[], b: number[]) => {
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+	return 0;
+};
+function repeatCount(a: Player, b: Player) {
+	return Math.max(
+		a.playedAgainst?.filter((id) => id === b.id).length || 0,
+		b.playedAgainst?.filter((id) => id === a.id).length || 0
+	);
 }
-
-/**
- * Apply pairing strategy to sorted teams.
- * Returns pairs of [team1, team2] for matches.
- */
-function applyPairingStrategy(
-	sorted: Player[],
-	strategy: string,
-	maxRepeats: number,
-	leaderboard: Player[]
-): [Player, Player][] {
-	const pairs: [Player, Player][] = [];
-	const used = new Set<string | number>();
-
-	// For 4 teams: indices would be 0,1,2,3
-	// oneTwo: 0v1, 2v3 (top vs 2nd, 3rd vs 4th)
-	// oneThree: 0v2, 1v3 (top vs 3rd, 2nd vs 4th)
-	// oneFour: 0v3, 1v2 (top vs last, 2nd vs 3rd)
-	// optimal: closest ranks that haven't played too often
-
-	if (strategy === 'optimal') {
-		// Pair adjacent teams, respecting maxRepeats
-		const available = [...sorted];
-
-		while (available.length >= 2) {
-			const t1 = available.shift()!;
-			used.add(t1.id);
-
-			// Find best opponent (closest rank, respecting maxRepeats)
-			let bestIdx = 0;
-			let bestScore = Infinity;
-
-			for (let i = 0; i < available.length; i++) {
-				const repeats = getRepeatCount(t1, available[i], leaderboard);
-				const rankDiff = i; // Already sorted, so index = rank difference
-				const score = repeats > maxRepeats ? 1000 + rankDiff : rankDiff;
-
-				if (score < bestScore) {
-					bestScore = score;
-					bestIdx = i;
-				}
-			}
-
-			const t2 = available.splice(bestIdx, 1)[0];
-			used.add(t2.id);
-			pairs.push([t1, t2]);
-		}
-	} else {
-		// Fixed pattern pairing
-		const available = sorted.filter((t) => !used.has(t.id));
-
-		for (let i = 0; i < Math.floor(available.length / 4) * 4; i += 4) {
-			const group = available.slice(i, i + 4);
-			if (group.length < 4) break;
-
-			let pair1: [Player, Player];
-			let pair2: [Player, Player];
-
-			switch (strategy) {
-				case 'oneTwo': // 1v2, 3v4
-					pair1 = [group[0], group[1]];
-					pair2 = [group[2], group[3]];
-					break;
-				case 'oneThree': // 1v3, 2v4
-					pair1 = [group[0], group[2]];
-					pair2 = [group[1], group[3]];
-					break;
-				case 'oneFour': // 1v4, 2v3
-					pair1 = [group[0], group[3]];
-					pair2 = [group[1], group[2]];
-					break;
-				default: // fallback to 1v2
-					pair1 = [group[0], group[1]];
-					pair2 = [group[2], group[3]];
-			}
-
-			pairs.push(pair1, pair2);
-			group.forEach((t) => used.add(t.id));
-		}
-
-		// Handle remaining teams (2 or 3 left) with simple pairing
-		const remaining = available.filter((t) => !used.has(t.id));
-		for (let i = 0; i < remaining.length - 1; i += 2) {
-			pairs.push([remaining[i], remaining[i + 1]]);
-		}
+function pairScore([a, b]: Pair, maxRepeats: number) {
+	const repeats = repeatCount(a, b);
+	return [
+		Number(maxRepeats < 99 && repeats > maxRepeats),
+		Number(a.playedAgainst?.at(-1) === b.id || b.playedAgainst?.at(-1) === a.id),
+		repeats,
+		Math.abs((a.points || 0) - (b.points || 0))
+	];
+}
+function roundScore(pairs: Pair[], maxRepeats: number) {
+	return pairs.reduce(
+		(total, pair) => pairScore(pair, maxRepeats).map((value, index) => value + total[index]),
+		[0, 0, 0, 0]
+	);
+}
+// At the end of an equally rested cohort, avoid leaving its last teams with
+// an avoidable repeat in the next round. This exact lookahead is capped at six teams.
+function completionScore(teams: Player[], maxRepeats: number): number[] {
+	if (teams.length < 2) return [0, 0, 0, 0];
+	const [first, ...others] = teams;
+	let best: number[] | undefined;
+	for (const opponent of others) {
+		const rest = completionScore(
+			others.filter((team) => team !== opponent),
+			maxRepeats
+		);
+		const score = pairScore([first, opponent], maxRepeats).map((value, i) => value + rest[i]);
+		if (!best || compareScores(score, best) < 0) best = score;
 	}
-
-	return pairs;
+	return best!;
 }
 
-/**
- * Generate Team Mexicano next round based on standings.
- */
+function toRound(players: Player[], pairs: Pair[], number: number): Round {
+	const matches = pairs.map(([a, b], i) => ({ court: i + 1, team1: [a], team2: [b] }));
+	const active = new Set(pairs.flatMap((pair) => pair.map((p) => p.id)));
+	return { number, matches, byes: players.filter((p) => !active.has(p.id)) };
+}
+
 export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfig): Round {
 	const {
 		leaderboard,
@@ -166,35 +95,122 @@ export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfi
 		courts,
 		scheduleLength = 0,
 		pairingStrategy = 'optimal',
-		maxRepeats = 99
+		maxRepeats = 99,
+		strictStrategy = false
 	} = config;
+	const available = leaderboard.filter((team) => !manualByes.includes(team.id));
+	const count = Math.min(Math.max(0, Math.floor(courts)), Math.floor(available.length / 2));
+	const pairs: Pair[] = [];
+	const fairness = (a: Player, b: Player) =>
+		(a.played || 0) + (a.rotationCredit || 0) - (b.played || 0) - (b.rotationCredit || 0) ||
+		(b.byeCount || 0) - (a.byeCount || 0);
+	const points = available.map((p) => p.points || 0).sort((a, b) => b - a);
+	const gaps = points
+		.slice(1)
+		.map((p, i) => points[i] - p)
+		.filter((gap) => gap > 0)
+		.sort((a, b) => a - b);
+	const allowance = gaps.length ? gaps[Math.floor((gaps.length - 1) / 2)] : 0;
 
-	const sorted: Player[] = [...leaderboard].sort(
-		(a: Player, b: Player) => (b.points || 0) - (a.points || 0)
-	);
-
-	const available = sorted.filter((t) => !manualByes.includes(t.id));
-	const manualByePlayers = sorted.filter((t) => manualByes.includes(t.id));
-
-	// Apply pairing strategy
-	const pairs = applyPairingStrategy(available, pairingStrategy, maxRepeats, leaderboard);
-
-	const matches: Match[] = [];
-	const playersInMatches = new Set<string | number>();
-
-	// Create matches from pairs (up to court limit)
-	for (let i = 0; i < pairs.length && matches.length < courts; i++) {
-		const [t1, t2] = pairs[i];
-		matches.push({
-			court: matches.length + 1,
-			team1: [t1],
-			team2: [t2]
-		});
-		playersInMatches.add(t1.id);
-		playersInMatches.add(t2.id);
+	for (let court = 0; court < count; court++) {
+		available.sort((a, b) => fairness(a, b) || (b.points || 0) - (a.points || 0));
+		const a = available.shift()!;
+		// Selection precedes standings: all equally rested teams can rotate onto a limited court.
+		const eligible = available.filter((team) => fairness(team, available[0]) === 0);
+		const minGap = Math.min(...eligible.map((b) => Math.abs((a.points || 0) - (b.points || 0))));
+		const opponents = eligible.filter(
+			(b) => Math.abs((a.points || 0) - (b.points || 0)) <= minGap + allowance
+		);
+		const selectionScore = (opponent: Player) => {
+			const score = pairScore([a, opponent], maxRepeats);
+			if (eligible.length > 7 || eligible.length % 2 === 0) return score;
+			const rest = completionScore(
+				eligible.filter((team) => team !== opponent),
+				maxRepeats
+			);
+			return score.map((value, i) => value + rest[i]);
+		};
+		opponents.sort((b, c) => compareScores(selectionScore(b), selectionScore(c)));
+		const b = opponents[0];
+		available.splice(available.indexOf(b), 1);
+		pairs.push([a, b]);
 	}
 
-	const byes = [...manualByePlayers, ...available.filter((t) => !playersInMatches.has(t.id))];
-
-	return { number: scheduleLength + 1, matches, byes };
+	const selected = pairs.flat().sort((a, b) => (b.points || 0) - (a.points || 0));
+	let result: Pair[] = pairs;
+	if (pairingStrategy !== 'optimal') {
+		result = [];
+		for (let i = 0; i < selected.length; i += 4) {
+			const [a, b, c, d] = selected.slice(i, i + 4);
+			if (!c) {
+				result.push([a, b]);
+				continue;
+			}
+			const patterns: Record<string, Pair[]> = {
+				oneTwo: [
+					[a, b],
+					[c, d]
+				],
+				oneThree: [
+					[a, c],
+					[b, d]
+				],
+				oneFour: [
+					[a, d],
+					[b, c]
+				]
+			};
+			const preferred = patterns[pairingStrategy];
+			const score = roundScore(preferred, maxRepeats);
+			result.push(
+				...(strictStrategy || (score[0] === 0 && score[1] === 0)
+					? preferred
+					: Object.values(patterns).sort((left, right) =>
+							compareScores(roundScore(left, maxRepeats), roundScore(right, maxRepeats))
+						)[0])
+			);
+		}
+	} else {
+		// Repair greedy dead ends by exchanging opponents between two matches.
+		// This keeps court use and participant selection unchanged.
+		let changed = true;
+		for (let pass = 0; changed && pass < result.length; pass++) {
+			changed = false;
+			for (let i = 0; i < result.length; i++)
+				for (let j = i + 1; j < result.length; j++) {
+					const [a, b] = result[i],
+						[c, d] = result[j];
+					const options: Pair[][] = [
+						[
+							[a, b],
+							[c, d]
+						],
+						[
+							[a, c],
+							[b, d]
+						],
+						[
+							[a, d],
+							[b, c]
+						]
+					];
+					const maxGap =
+						Math.max(...options[0].map(([x, y]) => Math.abs((x.points || 0) - (y.points || 0)))) +
+						allowance;
+					const legal = options.filter((option) =>
+						option.every(([x, y]) => Math.abs((x.points || 0) - (y.points || 0)) <= maxGap)
+					);
+					legal.sort((left, right) =>
+						compareScores(roundScore(left, maxRepeats), roundScore(right, maxRepeats))
+					);
+					if (
+						compareScores(roundScore(legal[0], maxRepeats), roundScore(options[0], maxRepeats)) < 0
+					) {
+						[result[i], result[j]] = legal[0];
+						changed = true;
+					}
+				}
+		}
+	}
+	return toRound(leaderboard, result, scheduleLength + 1);
 }

@@ -3,21 +3,48 @@
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import GlassCard from '../ui/GlassCard.svelte';
 	import { fade } from 'svelte/transition';
+	import { rankedStandings } from '$lib/tournament/scoring/playerStats';
 	import { cn } from '$lib/shared/utils';
+	import {
+		getPlayoffDivisionId,
+		hasPlayoffWinner,
+		hasValidPlayoffSources
+	} from '$lib/tournament/scoring/playoffGenerator';
 
-	const ts = $derived(tournament.state);
+	let { state }: { state?: typeof tournament.state } = $props();
+	const ts = $derived(state ?? tournament.state);
 	const schedule = $derived(ts.schedule);
 	const format = $derived(ts.format);
 	const players = $derived(ts.players);
+	const league = $derived(rankedStandings(ts));
 
-	const semiRound = $derived(schedule.find((r) => r.name === 'Semifinal'));
-	const finalRound = $derived(schedule.find((r) => r.name === 'Final'));
+	const semifinalMatches = $derived(
+		schedule.filter((r) => r.name === 'Semifinal').flatMap((r) => r.matches)
+	);
+	const finalMatches = $derived(
+		schedule.filter((r) => r.name === 'Final').flatMap((r) => r.matches)
+	);
 
-	// Group by division
+	function divisionId(player: (typeof players)[number]) {
+		return getPlayoffDivisionId(player, ts.divisions || []);
+	}
+
 	const divisionsList = $derived(
 		Array.from(
-			new Map(players.map((p: any) => [p.division || 'A', p.division || 'A'])).values()
-		).sort()
+			new Map(
+				players.map((player) => {
+					const id = divisionId(player);
+					return [
+						id,
+						{
+							id,
+							name:
+								ts.divisions?.find((division) => division.id === id)?.name || player.division || id
+						}
+					];
+				})
+			).values()
+		).sort((a, b) => a.name.localeCompare(b.name))
 	);
 
 	function getWinner(m: any) {
@@ -29,7 +56,7 @@
 	}
 
 	function isCompleted(m: any) {
-		return m.score1 != null || m.score2 != null;
+		return hasPlayoffWinner(m);
 	}
 
 	const divColors: Record<string, string> = {
@@ -39,7 +66,7 @@
 	};
 </script>
 
-{#if format === 'division' && semiRound}
+{#if format === 'division' && semifinalMatches.length > 0}
 	<div class="animate-fade-in mb-24 space-y-12 font-sans select-none">
 		<div class="flex flex-col items-center gap-2 px-2 text-center">
 			<h3 class="font-display text-3xl font-semibold tracking-normal text-foreground">
@@ -52,18 +79,20 @@
 
 		<div class="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
 			{#each divisionsList as div}
-				{@const divSemis = semiRound.matches.filter((m) => {
-					const p1 = players.find((p) => p.id === m.team1[0].id);
-					return (p1 as any)?.division === div;
+				{@const divSemis = semifinalMatches.filter((m) => {
+					const p1 = players.find((p) => p.id === m.team1[0]?.id);
+					return p1 && divisionId(p1) === div.id;
 				})}
 
-				{@const divFinal = finalRound?.matches.find((m) => {
-					const p1 = players.find((p) => p.id === m.team1[0].id);
-					return (p1 as any)?.division === div;
+				{@const divFinal = finalMatches.find((m) => {
+					const p1 = players.find((p) => p.id === m.team1[0]?.id);
+					return p1 && divisionId(p1) === div.id;
 				})}
 
-				{@const gold = divFinal && isCompleted(divFinal) ? getWinner(divFinal) : null}
-				{@const silver = divFinal && isCompleted(divFinal) ? getLoser(divFinal) : null}
+				{@const sourcesValid = !divFinal || hasValidPlayoffSources(divFinal, divSemis)}
+				{@const finalCompleted = divFinal && sourcesValid && isCompleted(divFinal)}
+				{@const gold = finalCompleted ? getWinner(divFinal) : null}
+				{@const silver = finalCompleted ? getLoser(divFinal) : null}
 
 				{@const semiLosers = divSemis.filter(isCompleted).map(getLoser)}
 				{@const playoffPlacements = (() => {
@@ -71,8 +100,8 @@
 					let fourth = null;
 					if (semiLosers.length > 0) {
 						const sortedByLeague = [...semiLosers].sort((a, b) => {
-							const rankA = ts.leaderboard.find((p) => p.id === a[0].id)?.currentRank || 999;
-							const rankB = ts.leaderboard.find((p) => p.id === b[0].id)?.currentRank || 999;
+							const rankA = league.find((p) => p.id === a[0].id)?.currentRank || 999;
+							const rankB = league.find((p) => p.id === b[0].id)?.currentRank || 999;
 							return rankA - rankB;
 						});
 						third = sortedByLeague[0];
@@ -84,15 +113,15 @@
 				<GlassCard
 					variant="premium"
 					padding="none"
-					class={cn('overflow-hidden ring-1 ring-border', divColors[div])}
+					class={cn('overflow-hidden ring-1 ring-border', divColors[div.name])}
 				>
 					<div
 						class="flex items-center justify-between border-b border-border bg-foreground/5 p-6 font-display"
 					>
 						<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-							>DIVISION {div}</span
+							>DIVISION {div.name}</span
 						>
-						{#if divFinal && isCompleted(divFinal)}
+						{#if finalCompleted}
 							<span
 								class="rounded-lg border border-success/20 bg-success/10 px-3 py-1 text-xs font-semibold tracking-normal text-success"
 							>
@@ -102,6 +131,11 @@
 					</div>
 
 					<div class="space-y-8 p-8">
+						{#if !sourcesValid}
+							<p class="text-sm font-semibold text-warning-ink">
+								Semifinal result needs correction
+							</p>
+						{/if}
 						<!-- Gold -->
 						<div class="flex items-center gap-6" in:fade={{ delay: 100 }}>
 							<div class="relative">

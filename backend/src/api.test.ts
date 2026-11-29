@@ -184,3 +184,84 @@ describe('API Integration (TS)', () => {
 		expect(updated.snapshot.state.format).toBe('division');
 	});
 });
+
+it('keeps nested ratings out of stored, updated and previously saved public sessions', async () => {
+	const { createNewSession, getSessionStore } = await import('./services/sessionStore.ts');
+	const player = { id: 'p1', name: 'Ada', skill: 9 };
+	const snapshot = {
+		format: 'americano' as const,
+		players: [player],
+		allRounds: [{ byes: [player], matches: [{ team1: [player] }] }]
+	};
+	const endpoint = BASE_URL + '/api/tournament-sessions';
+	const created = await fetch(endpoint, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(snapshot)
+	});
+	expect(created.status).toBe(201);
+	const host = await created.json();
+	const store = getSessionStore();
+	expect(JSON.stringify((await store.getSession(host.id))!.snapshot)).not.toContain('"skill":');
+	const update = await fetch(endpoint + '/' + host.id + '/snapshot', {
+		method: 'PUT',
+		headers: { 'Content-Type': 'application/json', 'X-Session-Token': host.editToken },
+		body: JSON.stringify({ snapshot })
+	});
+	expect(update.status).toBe(200);
+	expect(await update.text()).not.toContain('"skill":');
+	const legacy = createNewSession(snapshot);
+	await store.saveSession(legacy);
+	const response = await fetch(endpoint + '/' + legacy.shareCode);
+	expect(response.status).toBe(200);
+	const publicData = await response.json();
+	expect(JSON.stringify(publicData.snapshot)).not.toContain('"skill":');
+	expect(publicData.snapshot.allRounds[0].byes[0].name).toBe('Ada');
+});
+
+it('scopes concurrent player reports to open matches and preserves organizer corrections', async () => {
+	const { currentReportingMatches } =
+		await import('../../src/lib/tournament/scoring/playerReports.ts');
+	const players = Array.from({ length: 9 }, (_, i) => ({ id: String(i), name: 'Player ' + i }));
+	const matches = [0, 4].map((i) => ({
+		court: i / 4 + 1,
+		team1: players.slice(i, i + 2),
+		team2: players.slice(i + 2, i + 4)
+	}));
+	const round = { number: 1, completed: false, matches, byes: [players[8]] };
+	const state = { format: 'americano', players, isLocked: true, schedule: [round] };
+	const session = await (
+		await fetch(BASE_URL + '/api/tournament-sessions', {
+			method: 'POST',
+			body: JSON.stringify(state)
+		})
+	).json();
+	const url = BASE_URL + '/api/tournament-sessions/' + session.shareCode + '/reports';
+	const send = (body: unknown) => fetch(url, { method: 'POST', body: JSON.stringify(body) });
+	const read = async () => (await fetch(url)).json();
+	const sync = () =>
+		fetch(BASE_URL + '/api/tournament-sessions/' + session.id + '/snapshot', {
+			method: 'PUT',
+			headers: { 'X-Session-Token': session.editToken },
+			body: JSON.stringify(state)
+		});
+	const [one, two] = currentReportingMatches(state);
+	const first = { key: one.key, playerId: '0', score1: 16, score2: 8 };
+	const second = { ...first, key: two.key, playerId: '7' };
+	expect((await send({ ...first, playerId: '8' })).status).toBe(403);
+	expect((await send({ ...first, playerId: '4' })).status).toBe(403);
+	expect((await send({ ...first, score2: 7 })).status).toBe(422);
+	const responses = await Promise.all([send(first), send(second), sync()]);
+	expect(responses.map((r) => r.status)).toEqual([201, 201, 200]);
+	expect(await read()).toHaveLength(2);
+	expect((await send({ ...first, playerId: '3' })).status).toBe(200);
+	expect((await send({ ...first, score1: 8, score2: 16 })).status).toBe(409);
+	Object.assign(matches[0], { score1: 12, score2: 12 });
+	expect((await sync()).status).toBe(200);
+	expect(await read()).toEqual([second]);
+	expect((await send(first)).status).toBe(409);
+	round.completed = true;
+	await sync();
+	expect(await read()).toEqual([]);
+	expect((await send(second)).status).toBe(409);
+});

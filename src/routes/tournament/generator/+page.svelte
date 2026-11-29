@@ -7,12 +7,15 @@
 	import TournamentConfig from '$lib/components/tournament/TournamentConfig.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
 	import PreferredPartners from '$lib/components/tournament/PreferredPartners.svelte';
+	import { setupStartError } from '$lib/tournament/booking';
+	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
 	import GlassCard from '$lib/components/ui/GlassCard.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Icons from '$lib/components/Icons.svelte';
 
-	import { tournament } from '$lib/stores/tournament.svelte';
+	import { americanoLevel, DEFAULT_AMERICANO_LEVEL } from '$lib/tournament/scoring/americanoCore';
+	import { tournament, type Player } from '$lib/stores/tournament.svelte';
 	import { generateSchedule } from '$lib/tournament/ui/setup/scheduleGeneration';
 	import { createId } from '$lib/shared/utils';
 	import { fade } from 'svelte/transition';
@@ -23,7 +26,8 @@
 	const playerCount = $derived(tsState.players.length);
 	const isTeam = $derived(tsState.format === 'team' || tsState.format === 'teamMexicano');
 	const minPlayers = $derived(isTeam ? 2 : 4);
-	const isReadyToGenerate = $derived(playerCount >= minPlayers);
+	const setupError = $derived(setupStartError(tsState));
+	const isReadyToGenerate = $derived(!setupError);
 	const displayedTournamentName = $derived(
 		isAutoSetupName(tsState.tournamentName) || !tsState.tournamentName
 			? getSetupTitle(tsState.format)
@@ -157,6 +161,7 @@
 		await generateSchedule();
 	}
 
+	let setupReady = $state(false);
 	onMount(() => {
 		const saved = localStorage.getItem('tournament-state');
 		let activeFormat: any = 'americano';
@@ -181,6 +186,7 @@
 		if (!tournament.state.tournamentName || isAutoSetupName(tournament.state.tournamentName)) {
 			tournament.updateField('tournamentName', getSetupTitle(tournament.state.format));
 		}
+		setupReady = true;
 		window.scrollTo({ top: 0, behavior: 'instant' });
 	});
 </script>
@@ -244,13 +250,19 @@
 									? 'text-success'
 									: 'text-warning-ink'}"
 							>
-								{isReadyToGenerate ? 'Ready' : 'Add players'}
+								{isReadyToGenerate
+									? 'Ready'
+									: playerCount < minPlayers
+										? isTeam
+											? 'Add teams'
+											: 'Add players'
+										: 'Check setup'}
 							</strong>
 						</div>
 					</div>
 				</header>
 
-				<div>
+				<div inert={!setupReady} aria-busy={!setupReady}>
 					<GlassCard
 						variant="premium"
 						padding="none"
@@ -287,6 +299,7 @@
 										config={{
 											format: tsState.format as any,
 											courts: tsState.courts,
+											balanceByLevel: tsState.balanceByLevel,
 											scoringMode: tsState.scoringMode,
 											pointsPerMatch: tsState.pointsPerMatch,
 											maxRepeats: tsState.maxRepeats,
@@ -302,7 +315,35 @@
 								</div>
 							{:else if activeStep === 2}
 								<div in:fade={{ duration: 160 }} class="space-y-6">
+									{#snippet levelControl(player: Player)}
+										<select
+											aria-label={`Skill level for ${player.name}`}
+											value={americanoLevel(player)}
+											onchange={(event) => {
+												const skill = Number(event.currentTarget.value);
+												tournament.updateField(
+													'players',
+													tsState.players.map((p) => (p.id === player.id ? { ...p, skill } : p))
+												);
+											}}
+											class="min-h-11 rounded border border-border bg-card px-1 text-sm text-foreground"
+										>
+											{#each Array.from({ length: 10 }, (_, i) => i + 1) as level}
+												<option value={level}>{level}</option>
+											{/each}
+										</select>
+									{/snippet}
+									{#if tsState.format === 'americano' && tsState.balanceByLevel}
+										<p class="text-sm text-muted-foreground">
+											Set each player’s skill level from 1 (beginner) to 10 (pro). Unrated players
+											use {DEFAULT_AMERICANO_LEVEL}. Levels stay on this device when you share a
+											live link.
+										</p>
+									{/if}
 									<PlayerList
+										renderActions={tsState.format === 'americano' && tsState.balanceByLevel
+											? levelControl
+											: undefined}
 										items={tsState.players}
 										onAdd={handleAddPlayer}
 										onRemove={handleRemovePlayer}
@@ -329,16 +370,14 @@
 							<div class="mt-4 border-t border-border pt-5">
 								<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
 									<span class="data-label text-muted-foreground">Your schedule</span>
-									{#if !isReadyToGenerate}
-										<span class="data-label text-warning-ink">
-											Add {Math.max(0, minPlayers - playerCount)} more {isTeam
-												? 'teams'
-												: 'players'}
-										</span>
-									{:else}
-										<span class="data-label text-success">Lineup complete</span>
-									{/if}
+									{#if isReadyToGenerate}<span class="data-label text-success">Lineup complete</span
+										>{/if}
 								</div>
+								{#if playerCount >= minPlayers && Number.isSafeInteger(tsState.courts) && tsState.courts > 0}<BookingPreview
+										{setupError}
+									/>{:else}<p role="status" class="mb-3 text-sm font-semibold text-warning-ink">
+										{setupError}
+									</p>{/if}
 								<Button
 									variant={isReadyToGenerate ? 'shiny' : 'secondary'}
 									size="lg"
@@ -351,19 +390,6 @@
 										><Icons name="arrow-right" size={16} /></span
 									>
 								</Button>
-
-								{#if !isReadyToGenerate}
-									<div
-										in:fade
-										class="mt-3 flex items-start gap-2 border border-warning/50 bg-warning/10 p-3"
-									>
-										<Icons name="warning" class="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" />
-										<p class="text-xs font-bold text-foreground">
-											At least {minPlayers}
-											{isTeam ? 'teams' : 'players'} are required. Current count: {playerCount}.
-										</p>
-									</div>
-								{/if}
 							</div>
 						</div>
 					</GlassCard>

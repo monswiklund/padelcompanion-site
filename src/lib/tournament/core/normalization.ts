@@ -1,5 +1,26 @@
+import { resolveBracketByes, type BracketMatch } from '../bracket/bracketGeneration';
 import { createId } from '../../shared/utils';
 import type { TournamentState, DivisionConfig } from './state';
+
+export function repairSavedDraw(state: {
+	format?: string;
+	bracket?: {
+		teams: { id: string | number; name: string }[];
+		matches: BracketMatch[];
+		isDualBracket?: boolean;
+	} | null;
+}) {
+	const draw = state.bracket;
+	if (
+		state.format === 'bracket' &&
+		draw &&
+		!draw.isDualBracket &&
+		Array.isArray(draw.matches) &&
+		Array.isArray(draw.teams)
+	) {
+		draw.matches = resolveBracketByes(draw).matches;
+	}
+}
 
 /**
  * Normalizes the tournament state, specifically focusing on division mode migrations.
@@ -14,6 +35,7 @@ import type { TournamentState, DivisionConfig } from './state';
  * 5. Re-sort and re-index `order` property deterministically (0..n-1).
  */
 export function normalizeTournamentState(state: TournamentState): TournamentState {
+	repairSavedDraw(state);
 	// We only care if we are currently in division format, or if we have divisions that need normalizing
 	// Let's normalize regardless of format so that if they switch, the divisions are sound.
 

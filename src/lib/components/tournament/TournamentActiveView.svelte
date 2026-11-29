@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { activeTournamentName, tournamentFormatNames } from '$lib/tournament/navigation';
+	import { renderSVG } from 'uqr';
 	import { Popover, Slider } from 'bits-ui';
+	import CourtViewSwitch from './CourtViewSwitch.svelte';
 	import Schedule from './Schedule.svelte';
 	import Leaderboard from './Leaderboard.svelte';
 	import PlayoffStandings from './PlayoffStandings.svelte';
@@ -14,7 +16,12 @@
 	import { showConfirmModal, showInputModal } from '$lib/tournament/core/modals';
 	import { showToast, cn } from '$lib/shared/utils';
 	import { launchConfetti } from '$lib/tournament/confetti';
-	import { saveToHistory } from '$lib/tournament/history/repository';
+	import { endTournament } from '$lib/tournament/ui/setup/scheduleGeneration';
+	import {
+		canReport,
+		currentReportingMatches,
+		reportError
+	} from '$lib/tournament/scoring/playerReports';
 	import { CloudService } from '$lib/tournament/sync/cloud';
 	import {
 		saveTournamentCloudLink,
@@ -27,8 +34,10 @@
 	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { getEstimatedRoundStartRelativeLabel } from '$lib/tournament/ui/components/scheduleTiming';
+	import { rankedStandings } from '$lib/tournament/scoring/playerStats';
 	import { getCourtDisplayName } from '$lib/tournament/courtNames';
 
+	let courtView = $state(false);
 	const ts = $derived(tournament.state);
 	const canUndo = $derived(tournament.canUndo);
 	const tournamentName = $derived(ts.tournamentName);
@@ -111,18 +120,7 @@
 		return getCourtDisplayName(ts, courtNum, division);
 	}
 
-	const compactLeaderboard = $derived.by(() => {
-		return [...ts.leaderboard]
-			.sort((a, b) => {
-				if (b.points !== a.points) return b.points - a.points;
-				if (b.wins !== a.wins) return b.wins - a.wins;
-				return b.points - (b.pointsLost || 0) - (a.points - (a.pointsLost || 0));
-			})
-			.map((p, idx) => ({
-				...p,
-				rank: idx + 1
-			}));
-	});
+	const compactLeaderboard = $derived(rankedStandings(ts));
 
 	function handleReset() {
 		showConfirmModal(
@@ -149,27 +147,13 @@
 	}
 
 	function handleEnd() {
-		showConfirmModal(
-			'Finish Tournament',
-			'Are you sure you want to finish the tournament? This will reveal the final standings and save it to history!',
-			'Finish & Celebrate',
-			() => {
-				tournament.snapshot();
-				tournament.updateField('hideLeaderboard', false);
-				tournament.updateField('showPositionChanges', false);
-				tournament.updateField('completedAt', Date.now());
-				tournament.updateField('roundStartedAt', null);
-				tournament.updateTimer({ isRunning: false, status: 'paused' });
-
-				saveToHistory(ts as any);
-				launchConfetti();
-
-				const el = document.querySelector('.leaderboard-section');
-				if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-				showToast('Tournament Finished & Saved!');
-			}
-		);
+		endTournament(() => {
+			launchConfetti();
+			document.querySelector('.leaderboard-section')?.scrollIntoView({
+				behavior: 'smooth',
+				block: 'center'
+			});
+		});
 	}
 
 	function handleUndo() {
@@ -193,11 +177,62 @@
 		);
 	}
 
+	let reportsDelayed = $state(false);
+	$effect(() => {
+		const code = cloudLink?.shareCode;
+		const id = ts.tournamentId;
+		if (!code || !id || ts.completedAt) return;
+		let active = true;
+		let timer: number;
+		const applied = new Set<string>();
+		async function poll(code: string) {
+			try {
+				const reports = await CloudService.getReports(code);
+				if (!active || ts.tournamentId !== id) return;
+				reportsDelayed = false;
+				for (const report of reports) {
+					if (applied.has(report.key)) continue;
+					const match = currentReportingMatches(ts).find((m) => m.key === report.key);
+					if (!match || !canReport(match) || reportError(match, report)) continue;
+					if (ts.format === 'bracket')
+						tournament.updateBracketResult(match.index, report.score1, report.score2);
+					else if (match.pool != null)
+						tournament.updateWinnersCourtResult(
+							match.pool,
+							match.index,
+							report.score1 === 1 ? 1 : 2
+						);
+					else {
+						tournament.snapshot();
+						Object.assign(ts.schedule.at(-1)!.matches[match.index], {
+							score1: report.score1,
+							score2: report.score2
+						});
+						tournament.save();
+					}
+					applied.add(report.key);
+				}
+				for (const key of applied) if (!reports.some((r) => r.key === key)) applied.delete(key);
+			} catch {
+				if (active) reportsDelayed = true;
+			}
+			if (active) timer = window.setTimeout(() => poll(code), 4000);
+		}
+		void poll(code);
+		return () => {
+			active = false;
+			window.clearTimeout(timer);
+		};
+	});
+
 	const autoSyncPayload = $derived(
 		JSON.stringify({
 			players: ts.players,
 			schedule: ts.schedule,
 			leaderboard: ts.leaderboard,
+			rankingCriteria: ts.rankingCriteria,
+			hideLeaderboard: ts.hideLeaderboard,
+			tiebreaker: ts.tiebreaker,
 			currentRound: ts.currentRound,
 			roundStartedAt: ts.roundStartedAt,
 			timer: ts.timer,
@@ -255,7 +290,15 @@
 				if (!name || !name.trim()) return;
 
 				const proceed = () => {
-					tournament.addLatePlayer({ id: createId(), name: name.trim(), lockedCourt: null });
+					const added = tournament.addLatePlayer({
+						id: createId(),
+						name: name.trim(),
+						lockedCourt: null
+					});
+					if (!added) {
+						showToast('Could not add entrant. Use a unique name during an active round.', 'error');
+						return;
+					}
 					showToast(`${name.trim()} added to tournament`);
 				};
 
@@ -264,21 +307,19 @@
 						'Switch to Mexicano?',
 						'Adding a player mid-tournament requires switching to Mexicano (Dynamic) pairings. Continue?',
 						'Switch & Add',
-						() => {
-							tournament.updateField('format', format === 'team' ? 'teamMexicano' : 'mexicano');
-							tournament.updateField('allRounds', null);
-							proceed();
-						}
+						proceed
 					);
 				} else {
 					proceed();
 				}
 			},
-			`They will join with 0 points and start playing from the next round.`
+			format === 'winners-court'
+				? 'They will join the queue for the next rotation.'
+				: 'They enter the rotation for the next round with 0 points.'
 		);
 	}
 
-	async function handleCloudSync() {
+	async function handleCloudSync(copyLink = true) {
 		if (!CloudService.isConfigured()) {
 			showToast('Cloud sync API is not configured', 'error');
 			return;
@@ -314,6 +355,7 @@
 			lastAutoSyncPayload = payload;
 			cloudLink = getTournamentCloudLink(id);
 
+			if (!copyLink) return;
 			const shareUrl = buildTournamentShareUrl(summary.shareCode);
 			try {
 				await navigator.clipboard.writeText(shareUrl);
@@ -329,6 +371,22 @@
 		}
 	}
 
+	let qrDialog: HTMLDialogElement;
+	let qrTrigger: HTMLButtonElement;
+	let qrUrl = $state('');
+	const qrImage = $derived(
+		qrUrl
+			? 'data:image/svg+xml;charset=utf-8,' +
+					encodeURIComponent(renderSVG(qrUrl, { border: 4, ecc: 'M' }))
+			: ''
+	);
+	async function openQr() {
+		if (!cloudLink) await handleCloudSync(false);
+		if (!mounted || !cloudLink) return;
+		qrUrl = buildTournamentShareUrl(cloudLink.shareCode) + '#follow-me';
+		qrDialog.showModal();
+	}
+
 	const scoringLabels: Record<string, string> = {
 		total: 'Total Points',
 		race: 'Race to Points',
@@ -340,6 +398,12 @@
 
 	const isDivision = $derived(format === 'division');
 </script>
+
+{#if reportsDelayed && cloudLink && !ts.completedAt}
+	<p role="status" class="bg-muted p-2 text-center text-sm">
+		Player reports are delayed. Reconnecting…
+	</p>
+{/if}
 
 <div class="animate-fade-in w-full font-sans">
 	{#if historyPlayer}
@@ -374,13 +438,14 @@
 	</header>
 	<!-- Main View Area -->
 	<div id="current-matches" class="space-y-8">
+		<CourtViewSwitch bind:courtView />
 		{#if format === 'bracket'}
 			<div transition:fade={{ duration: 600 }}>
-				<BracketView />
+				<BracketView {courtView} />
 			</div>
 		{:else if format === 'winners-court'}
 			<div transition:fade={{ duration: 600 }}>
-				<WinnersCourtView />
+				<WinnersCourtView {courtView} />
 			</div>
 		{:else}
 			<!-- Widescreen Live Cockpit Layout Grid -->
@@ -396,11 +461,11 @@
 				<div class="w-full min-w-0 space-y-12">
 					<!-- Schedule Section -->
 					<div class="relative w-full" in:fade={{ duration: 800 }}>
-						<Schedule />
+						<Schedule {courtView} />
 					</div>
 
 					<!-- Playoff Standings (Horizontal bar if active) -->
-					{#if !isDivision}
+					{#if isDivision && !ts.hideLeaderboard}
 						<PlayoffStandings />
 					{/if}
 				</div>
@@ -458,7 +523,7 @@
 										>
 											<th class="w-12 py-2 text-center">Rank</th>
 											<th class="py-2">Player / Team</th>
-											<th class="w-16 py-2 text-right text-accent-ink">Points</th>
+											<th class="w-16 py-2 text-right text-accent-ink">MP</th>
 											<th class="w-12 py-2 text-right">Wins</th>
 										</tr>
 									</thead>
@@ -472,32 +537,32 @@
 													<span
 														class={cn(
 															'inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-semibold',
-															player.rank === 1
+															!ts.hideLeaderboard && player.currentRank === 1
 																? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
-																: player.rank === 2
+																: !ts.hideLeaderboard && player.currentRank === 2
 																	? 'bg-foreground/20 text-foreground'
-																	: player.rank === 3
+																	: !ts.hideLeaderboard && player.currentRank === 3
 																		? 'bg-foreground/10 text-foreground/60'
 																		: 'bg-foreground/[0.03] text-muted-foreground'
 														)}
 													>
-														{player.rank}
+														{ts.hideLeaderboard ? '–' : player.currentRank}
 													</span>
 												</td>
 												<td
 													class="max-w-[180px] py-3 text-xs font-semibold tracking-normal break-words text-foreground transition-colors group-hover/row:text-accent-ink"
 												>
-													{player.name}
+													{player.name} · {player.division || 'A'}
 												</td>
 												<td
 													class="py-3 text-right text-xs font-semibold text-accent-ink tabular-nums"
 												>
-													{player.points}
+													{ts.hideLeaderboard ? '–' : (player.matchPoints ?? 0)}
 												</td>
 												<td
 													class="py-3 text-right text-xs font-semibold text-muted-foreground tabular-nums"
 												>
-													{player.wins}
+													{ts.hideLeaderboard ? '–' : player.wins}
 												</td>
 											</tr>
 										{/each}
@@ -600,7 +665,45 @@
 	<!-- CONTROL CENTER (Static flow element below content) -->
 	<div id="tournament-tools" class="mt-8 mb-4 flex w-full justify-center">
 		<div class="w-full rounded-lg border border-border bg-card p-4">
-			<h2 class="mb-3 text-lg font-bold">Tournament controls</h2>
+			<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-lg font-bold">Tournament controls</h2>
+				<button
+					class="control-button control-secondary min-h-11 px-3"
+					type="button"
+					disabled={isSyncing}
+					bind:this={qrTrigger}
+					onclick={openQr}>Show QR code</button
+				>
+			</div>
+			<dialog
+				bind:this={qrDialog}
+				onclose={() => qrTrigger?.focus({ preventScroll: true })}
+				aria-labelledby="follow-qr-title"
+				class="m-auto max-h-[90dvh] w-[min(24rem,92vw)] overflow-auto rounded-xl border border-border bg-card p-5 text-foreground backdrop:bg-black/65"
+			>
+				<h2 id="follow-qr-title" class="text-xl font-semibold">Scan to follow your matches</h2>
+				<p class="my-2 text-sm">
+					Choose your name or team to follow your court and report your result.
+				</p>
+				{#if qrImage}<img
+						src={qrImage}
+						alt="QR code to open Follow me"
+						class="mx-auto my-4 block aspect-square w-full max-w-[min(18rem,45dvh)]"
+					/>{/if}
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<a
+						class="inline-flex min-h-11 items-center underline"
+						href={qrUrl}
+						target="_blank"
+						rel="noreferrer">Open Follow me</a
+					>
+					<form method="dialog">
+						<button type="submit" class="control-button control-secondary min-h-11 px-4"
+							>Close</button
+						>
+					</form>
+				</div>
+			</dialog>
 			<div class="flex flex-wrap items-center justify-center gap-3">
 				<!-- Action Group (Left) -->
 				<div class="flex items-center gap-2">
@@ -621,16 +724,17 @@
 						<Icons name="undo" size={20} />
 					</button>
 
-					<button
-						type="button"
-						class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center gap-3 border border-border bg-muted text-xs font-semibold tracking-normal text-foreground transition-colors hover:bg-white hover:text-foreground md:w-auto md:px-5"
-						disabled={!!ts.completedAt}
-						aria-label="Add late player"
-						onclick={handleAddLatePlayer}
-					>
-						<Icons name="plus" size={20} />
-						<span class="hidden md:inline">Late Entrant</span>
-					</button>
+					{#if tournament.canAddLatePlayer}
+						<button
+							type="button"
+							class="control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center gap-3 border border-border bg-muted text-xs font-semibold tracking-normal text-foreground transition-colors hover:bg-white hover:text-foreground md:w-auto md:px-5"
+							aria-label="Add late player"
+							onclick={handleAddLatePlayer}
+						>
+							<Icons name="plus" size={20} />
+							<span class="hidden md:inline">Late Entrant</span>
+						</button>
+					{/if}
 				</div>
 
 				<!-- System Timer (Center) -->
@@ -714,7 +818,7 @@
 
 					<button
 						type="button"
-						onclick={handleCloudSync}
+						onclick={() => handleCloudSync()}
 						disabled={isSyncing}
 						class="control-button control-primary control-icon flex h-11 shrink-0 items-center gap-2 px-3 disabled:opacity-50"
 						title="Share link"
@@ -754,6 +858,11 @@
 </div>
 
 <style>
+	:global(html:has(dialog:modal)) {
+		overflow: hidden;
+		scroll-behavior: auto;
+	}
+
 	.event-head {
 		margin: 0 0 1.25rem;
 		border-bottom: 1px solid var(--border);

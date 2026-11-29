@@ -2,18 +2,22 @@
 	import Icons from '$lib/components/Icons.svelte';
 	import PlayerMatchHistory from './PlayerMatchHistory.svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
-	import { rankDivisionTeams } from '$lib/tournament/scoring/playerStats';
+	import {
+		rankedStandings,
+		rankingValue,
+		rankingLabels
+	} from '$lib/tournament/scoring/playerStats';
 	import { copyLeaderboardToClipboard } from '$lib/tournament/ui/setup/exportShare';
 	import { showToast, cn } from '$lib/shared/utils';
 
 	const ts = $derived(tournament.state);
 	const leaderboard = $derived(ts.leaderboard);
 	const rankingCriteria = $derived(ts.rankingCriteria);
+	const ratio = $derived(rankingCriteria === 'pointRatio' ? 'pointRatio' : 'winRatio');
 	const hideLeaderboard = $derived(ts.hideLeaderboard);
 	const showPositionChanges = $derived(ts.showPositionChanges);
 	const leaderboardColumns = $derived(ts.leaderboardColumns);
 	const format = $derived(ts.format);
-	const tiebreaker = $derived(ts.tiebreaker);
 
 	const isDivision = $derived(format === 'division');
 	const isPlayoffs = $derived(leaderboard.length > 0 && ts.schedule.some((r) => !!r.name));
@@ -45,45 +49,7 @@
 
 	// Sort and process standings
 	const processedLeaderboard = $derived.by(() => {
-		const withRanks = isDivision
-			? rankDivisionTeams(leaderboard, tiebreaker)
-			: [...leaderboard]
-					.sort((a, b) => {
-						switch (rankingCriteria) {
-							case 'wins':
-								if (b.wins !== a.wins) return b.wins - a.wins;
-								if (b.points !== a.points) return b.points - a.points;
-								return b.points - (b.pointsLost || 0) - (a.points - (a.pointsLost || 0));
-							case 'winRatio': {
-								const aRate = a.played > 0 ? a.wins / a.played : 0;
-								const bRate = b.played > 0 ? b.wins / b.played : 0;
-								if (Math.abs(bRate - aRate) > 0.001) return bRate - aRate;
-								return b.points - a.points;
-							}
-							case 'pointRatio': {
-								const aTotal = a.points + (a.pointsLost || 0);
-								const bTotal = b.points + (b.pointsLost || 0);
-								const aPRate = aTotal > 0 ? a.points / aTotal : 0;
-								const bPRate = bTotal > 0 ? b.points / bTotal : 0;
-								if (Math.abs(bPRate - aPRate) > 0.001) return bPRate - aPRate;
-								return b.points - a.points;
-							}
-							case 'points':
-							default:
-								if (b.points !== a.points) return b.points - a.points;
-								if (b.wins !== a.wins) return b.wins - a.wins;
-								return b.points - (b.pointsLost || 0) - (a.points - (a.pointsLost || 0));
-						}
-					})
-					.map((p, idx) => ({
-						...p,
-						currentRank: idx + 1
-					}));
-
-		let list = withRanks;
-		if (hideLeaderboard) {
-			list = [...withRanks].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-		}
+		let list = rankedStandings(ts);
 
 		if (searchQuery.trim()) {
 			const query = searchQuery.toLowerCase().trim();
@@ -313,12 +279,12 @@
 												<span
 													class={cn(
 														'inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-semibold transition-all',
-														rank === 1
+														!hideLeaderboard && rank === 1
 															? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
 															: 'bg-secondary text-muted-foreground'
 													)}
 												>
-													{rank}
+													{hideLeaderboard ? '–' : rank}
 												</span>
 											</td>
 											<td class="py-5">
@@ -332,9 +298,11 @@
 												>{player.played}</td
 											>
 											<td class="py-5 text-center text-xs font-semibold text-muted-foreground"
-												>{player.wins}</td
+												>{hideLeaderboard ? '–' : player.wins}</td
 											>
-											<td class="py-5 text-center text-xs font-semibold text-accent-ink">{mp}</td>
+											<td class="py-5 text-center text-xs font-semibold text-accent-ink"
+												>{hideLeaderboard ? '–' : mp}</td
+											>
 										</tr>
 									{/each}
 								</tbody>
@@ -375,7 +343,7 @@
 									>
 									<th
 										class="w-20 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
-										>Win%</th
+										>{rankingLabels[ratio]}</th
 									>
 									<th
 										class="w-16 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
@@ -402,18 +370,18 @@
 												<span
 													class={cn(
 														'inline-flex h-10 w-10 items-center justify-center rounded-lg text-[13px] font-semibold transition-all',
-														rank === 1
+														!hideLeaderboard && rank === 1
 															? 'bg-mint text-foreground shadow-sm'
-															: rank === 2
+															: !hideLeaderboard && rank === 2
 																? 'bg-foreground/20 text-foreground'
-																: rank === 3
+																: !hideLeaderboard && rank === 3
 																	? 'bg-foreground/10 text-foreground/60'
 																	: 'bg-secondary text-muted-foreground'
 													)}
 												>
 													{!hideLeaderboard ? rank : '-'}
 												</span>
-												{#if showPositionChanges && rankChange !== 0}
+												{#if !hideLeaderboard && showPositionChanges && rankChange !== 0}
 													<span
 														class={cn(
 															'text-xs font-semibold',
@@ -444,7 +412,7 @@
 										>
 										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground">
 											{!hideLeaderboard && player.played > 0
-												? `${Math.round((player.wins / player.played) * 100)}%`
+												? `${Math.round(rankingValue(player, ratio) * 100)}%`
 												: '-'}
 										</td>
 										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground"

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PadelCourt from './PadelCourt.svelte';
+	import type { Snippet } from 'svelte';
+	import type { ReportingMatch } from '$lib/tournament/scoring/playerReports';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import { cn } from '$lib/shared/utils';
 	import { fade } from 'svelte/transition';
@@ -6,8 +9,17 @@
 
 	let {
 		state: externalState,
-		readOnly = false
-	}: { state?: typeof tournament.state; readOnly?: boolean } = $props();
+		readOnly = false,
+		courtView = false,
+		reportMatch,
+		reportForm
+	}: {
+		state?: typeof tournament.state;
+		readOnly?: boolean;
+		courtView?: boolean;
+		reportMatch?: ReportingMatch | null;
+		reportForm?: Snippet;
+	} = $props();
 	const ts = $derived(externalState ?? tournament.state);
 	const disabled = $derived(readOnly || !!ts.completedAt);
 	const bracket = $derived(ts.bracket);
@@ -36,6 +48,29 @@
 	}
 </script>
 
+{#snippet score(match: any, side: 1 | 2, label: string)}
+	<input
+		type="number"
+		disabled={disabled || match.team1Id == null || match.team2Id == null}
+		inputmode="numeric"
+		min="0"
+		enterkeyhint="done"
+		aria-label={label}
+		class="control-score h-11 w-11 [appearance:textfield] border border-border bg-muted text-center text-base font-semibold text-foreground transition-colors outline-none focus:border-accent focus:bg-accent/10 [::-webkit-inner-spin-button]:appearance-none [::-webkit-outer-spin-button]:appearance-none"
+		value={(side === 1 ? match.score1 : match.score2) ?? ''}
+		placeholder="–"
+		oninput={(e) => {
+			const value = e.currentTarget.value;
+			const n = value === '' ? null : Number(value);
+			handleResult(
+				match.id,
+				side === 1 ? n : (match.score1 ?? null),
+				side === 2 ? n : (match.score2 ?? null)
+			);
+		}}
+	/>
+{/snippet}
+
 <div class="custom-scrollbar animate-fade-in overflow-x-auto pb-6 font-sans select-none">
 	<div class="inline-flex min-w-full items-stretch gap-8 p-4">
 		{#each rounds as round, rIdx}
@@ -59,80 +94,68 @@
 				<div class="flex flex-1 flex-col justify-around gap-5 py-4">
 					{#each round.matches as match, mIdx (match.id)}
 						{@const winner = getMatchWinner(match)}
-						<div class="group relative">
-							<div
-								class="relative z-30 overflow-hidden rounded-md border border-t-[3px] border-border border-t-accent bg-card"
-							>
-								<!-- Team 1 -->
-								<div
-									class={cn(
-										'flex items-center justify-between gap-3 border-b border-border p-4 transition-all',
-										winner === 1 ? 'bg-mint' : 'bg-transparent'
-									)}
+						{@const ownMatch = courtView && reportForm && reportMatch?.index === match.id}
+						<div class="group relative" id={ownMatch ? 'my-match' : undefined}>
+							{#if ownMatch && reportForm}{@render reportForm()}
+							{:else if courtView}
+								<PadelCourt
+									team1={[{ name: match.team1Name || 'TBD' }]}
+									team2={[{ name: match.team2Name || 'TBD' }]}
 								>
-									<div class="flex min-w-0 items-center gap-3">
-										<span
-											class={cn(
-												'text-sm leading-snug font-bold tracking-normal break-words',
-												winner === 1 ? 'text-accent-ink' : 'text-foreground'
-											)}
-										>
-											{match.team1Name || 'TBD'}
-										</span>
-									</div>
-									<input
-										type="number"
-										disabled={disabled || !match.team1Id || !match.team2Id}
-										inputmode="numeric"
-										min="0"
-										enterkeyhint="done"
-										aria-label={`${round.name} match ${mIdx + 1} team 1 score`}
-										class="control-score h-11 w-11 [appearance:textfield] border border-border bg-muted text-center text-base font-semibold text-foreground transition-colors outline-none focus:border-accent focus:bg-accent/10 [::-webkit-inner-spin-button]:appearance-none [::-webkit-outer-spin-button]:appearance-none"
-										value={match.score1 ?? ''}
-										oninput={(e) => {
-											const input = (e.target as HTMLInputElement).value;
-											const s1 = input === '' ? null : Number(input);
-											const s2 = match.score2 ?? null;
-											handleResult(match.id, s1, s2);
-										}}
-									/>
-								</div>
-
-								<!-- Team 2 -->
+									{#snippet control(side)}
+										{#if disabled}<strong
+												>{(side === 1 ? match.score1 : match.score2) ?? '–'}</strong
+											>
+										{:else}{@render score(
+												match,
+												side,
+												round.name + ' match ' + (mIdx + 1) + ' team ' + side + ' score'
+											)}{/if}
+									{/snippet}
+								</PadelCourt>
+							{:else}
 								<div
-									class={cn(
-										'flex items-center justify-between gap-3 p-4 transition-colors',
-										winner === 2 && 'bg-mint'
-									)}
+									class="relative z-30 overflow-hidden rounded-md border border-t-[3px] border-border border-t-accent bg-card"
 								>
-									<span
+									<!-- Team 1 -->
+									<div
 										class={cn(
-											'min-w-0 text-sm font-bold break-words',
-											winner === 2 ? 'text-accent-ink' : 'text-foreground'
+											'flex items-center justify-between gap-3 border-b border-border p-4 transition-all',
+											winner === 1 ? 'bg-mint' : 'bg-transparent'
 										)}
 									>
-										{match.team2Name || 'TBD'}
-									</span>
-									<input
-										type="number"
-										disabled={disabled || !match.team1Id || !match.team2Id}
-										inputmode="numeric"
-										min="0"
-										enterkeyhint="done"
-										aria-label={`${round.name} match ${mIdx + 1} team 2 score`}
-										value={match.score2 ?? ''}
-										placeholder="-"
-										oninput={(e) => {
-											const input = (e.target as HTMLInputElement).value;
-											const s2 = input === '' ? null : Number(input);
-											const s1 = match.score1 ?? null;
-											handleResult(match.id, s1, s2);
-										}}
-										class="control-score h-11 w-11 [appearance:textfield] border border-border bg-muted text-center text-base font-semibold text-foreground transition-colors outline-none focus:border-accent focus:bg-accent/10 [::-webkit-inner-spin-button]:appearance-none [::-webkit-outer-spin-button]:appearance-none"
-									/>
-								</div>
-							</div>
+										<div class="flex min-w-0 items-center gap-3">
+											<span
+												class={cn(
+													'text-sm leading-snug font-bold tracking-normal break-words',
+													winner === 1 ? 'text-accent-ink' : 'text-foreground'
+												)}
+											>
+												{match.team1Name || 'TBD'}
+											</span>
+										</div>
+										{@render score(match, 1, round.name + ' match ' + (mIdx + 1) + ' team 1 score')}
+									</div>
 
+									<!-- Team 2 -->
+									<div
+										class={cn(
+											'flex items-center justify-between gap-3 p-4 transition-colors',
+											winner === 2 && 'bg-mint'
+										)}
+									>
+										<span
+											class={cn(
+												'min-w-0 text-sm font-bold break-words',
+												winner === 2 ? 'text-accent-ink' : 'text-foreground'
+											)}
+										>
+											{match.team2Name || 'TBD'}
+										</span>
+										{@render score(match, 2, round.name + ' match ' + (mIdx + 1) + ' team 2 score')}
+									</div>
+								</div>
+							{/if}
 							<!-- Tree Connector Bracket Lines -->
 							{#if rIdx < rounds.length - 1}
 								<div

@@ -1,34 +1,30 @@
+import { fixedSetupRounds, setupStartError } from '../../booking';
 import { createId } from '$lib/shared/utils';
 import { tournament } from '$lib/stores/tournament.svelte';
 import { showToast } from '$lib/shared/utils';
-import { showConfirmModal, showAlertModal, showCountdown } from '../../core/modals';
+import { showConfirmModal, showCountdown } from '../../core/modals';
+import { rankedStandings } from '../../scoring/playerStats';
 import { saveToHistory } from '../../history/repository';
-import {
-	generateAmericanoSchedule,
-	generateTeamSchedule,
-	generateMexicanoFirstRound,
-	generateTeamMexicanoFirstRound,
-	generateDivisionSchedule
-} from '../../scoring';
+import { generateMexicanoFirstRound, generateTeamMexicanoFirstRound } from '../../scoring';
 
 /**
  * Generate tournament schedule.
  * Updates global tournament store and triggers count.
  */
 export async function generateSchedule(): Promise<any> {
+	if (tournament.state.isLocked) return null;
+	// Validate the current roster after the countdown, immediately before creating the draw.
+	await showCountdown();
 	const state = tournament.state;
-	const isTeam = state.format === 'team' || state.format === 'teamMexicano';
-	const minPlayers = isTeam ? 2 : 4;
-
-	if (state.players.length < minPlayers) {
-		showToast(`Not enough ${isTeam ? 'teams' : 'players'} (min ${minPlayers})`, 'error');
+	if (state.isLocked) return null;
+	const isTeam =
+		state.format === 'team' || state.format === 'teamMexicano' || state.format === 'division';
+	const error = setupStartError(state);
+	if (error) {
+		showToast(error, 'error');
 		return null;
 	}
-
-	const playersNeededPerCourt =
-		state.format === 'team' || state.format === 'teamMexicano' || state.format === 'division'
-			? 2
-			: 4;
+	const playersNeededPerCourt = isTeam || state.format === 'bracket' ? 2 : 4;
 
 	let effectiveCourts = state.courts;
 	if (state.format === 'division') {
@@ -40,14 +36,6 @@ export async function generateSchedule(): Promise<any> {
 	const maxPossibleCourts = Math.floor(state.players.length / playersNeededPerCourt);
 
 	if (effectiveCourts > maxPossibleCourts) {
-		if (maxPossibleCourts === 0) {
-			showAlertModal(
-				'Not Enough Players',
-				`You need at least ${playersNeededPerCourt} players/teams to start!`
-			);
-			return null;
-		}
-
 		if (state.format !== 'division') {
 			const oldCourts = state.courts;
 			effectiveCourts = maxPossibleCourts;
@@ -57,8 +45,6 @@ export async function generateSchedule(): Promise<any> {
 			showToast(`Warning: Limited teams means some courts may be empty!`, 'warning');
 		}
 	}
-
-	await showCountdown();
 
 	// Pre-generation setup
 	tournament.snapshot();
@@ -89,23 +75,8 @@ export async function generateSchedule(): Promise<any> {
 	let generatedSchedule: any[];
 	let generatedAllRounds: any[] | null = null;
 
-	if (state.format === 'americano') {
-		generatedAllRounds = generateAmericanoSchedule({
-			players: state.players,
-			courts: effectiveCourts
-		});
-		generatedSchedule = [generatedAllRounds[0]];
-	} else if (state.format === 'team') {
-		generatedAllRounds = generateTeamSchedule({
-			players: state.players,
-			courts: effectiveCourts
-		});
-		generatedSchedule = [generatedAllRounds[0]];
-	} else if (state.format === 'division') {
-		generatedAllRounds = generateDivisionSchedule({
-			players: state.players,
-			divisions: state.divisions || []
-		});
+	if (['americano', 'team', 'division'].includes(state.format)) {
+		generatedAllRounds = fixedSetupRounds(state);
 		generatedSchedule = [generatedAllRounds[0]];
 	} else if (state.format === 'bracket') {
 		const teams = state.players.map((p) => ({ id: p.id, name: p.name }));
@@ -137,6 +108,13 @@ export async function generateSchedule(): Promise<any> {
 	tournament.updateField('schedule', generatedSchedule);
 	tournament.updateField('allRounds', generatedAllRounds);
 	tournament.updateField('isLocked', true);
+	if (state.scoringMode === 'time')
+		tournament.updateTimer({
+			duration: state.pointsPerMatch,
+			remainingSeconds: state.pointsPerMatch * 60,
+			isRunning: false,
+			status: 'idle'
+		});
 	tournament.updateField('roundStartedAt', Date.now());
 	tournament.updateField('sessionStartedAt', Date.now());
 	tournament.save();
@@ -181,27 +159,18 @@ export function resetSchedule(): void {
  */
 export function endTournament(showFinalStandingsCallback?: (standings: any[]) => void): void {
 	showConfirmModal(
-		'End Tournament?',
-		'This will show final standings. This action cannot be undone.',
-		'End Tournament',
+		'Finish Tournament',
+		'Save the final standings to history?',
+		'Finish & Celebrate',
 		() => {
-			tournament.snapshot();
-			tournament.updateField('isLocked', false);
-			tournament.updateField('hideLeaderboard', false);
-
-			const sorted = [...tournament.state.leaderboard].sort(
-				(a: any, b: any) => b.points - a.points
-			);
-
+			const error = tournament.finishTournament();
+			if (error) {
+				showToast(error, 'error');
+				return;
+			}
 			saveToHistory(tournament.state as any);
 			showToast('Tournament saved to history', 'success');
-
-			if (showFinalStandingsCallback) {
-				showFinalStandingsCallback(sorted);
-			}
-
-			tournament.save();
-		},
-		true
+			showFinalStandingsCallback?.(rankedStandings(tournament.state));
+		}
 	);
 }

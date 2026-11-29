@@ -12,7 +12,7 @@ import {
 	sortLeaderboard,
 	type LeaderboardPlayer
 } from '../scoring/playerStats';
-import { validateRoundScores } from '../scoring/scoreValidation';
+import { parseScoreInput, validateRoundScores } from '../scoring/scoreValidation';
 import {
 	generateWinnersCourt,
 	recordCourtResult,
@@ -43,6 +43,14 @@ function expectCleanRound(
 }
 
 describe('padel game mode contracts', () => {
+	it('accepts whole timed scores above the duration and keeps point targets bounded', () => {
+		expect(parseScoreInput('18')).toBe(18);
+		expect(parseScoreInput('0')).toBe(0);
+		expect(parseScoreInput('25', 24)).toBe(24);
+		for (const value of ['', '-1', '1.5', '1e3', '9007199254740993'])
+			expect(parseScoreInput(value)).toBeNull();
+	});
+
 	it('creates Americano without double-booking players or courts', () => {
 		const schedule = generateAmericanoSchedule({ players: players(8), courts: 2 });
 

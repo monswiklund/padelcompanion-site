@@ -11,12 +11,15 @@ async function healthy(page: Page) {
 			)
 		)
 		.toBeLessThanOrEqual(2);
-	for (const dialog of await page.getByRole('dialog').all()) {
-		if (!(await dialog.isVisible())) continue;
-		const box = await dialog.boundingBox();
-		if (!box) continue;
-		expect(box.x).toBeGreaterThanOrEqual(0);
-		expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+	const dialogs = await page.getByRole('dialog').evaluateAll((elements) =>
+		elements.map((element) => {
+			const { left, right } = element.getBoundingClientRect();
+			return { left, right };
+		})
+	);
+	for (const { left, right } of dialogs) {
+		expect(left).toBeGreaterThanOrEqual(0);
+		expect(right).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
 	}
 }
 async function players(page: Page, names: string[]) {
@@ -43,7 +46,7 @@ async function scoreRound(page: Page, a = '14', b = '10') {
 		await inputs.nth(i).fill(i % 2 === 0 ? a : b);
 		await inputs.nth(i).press('Escape');
 	}
-	await page.getByRole('button', { name: /^Finish round \d+$/, exact: true }).click();
+	await page.locator('#finish-round').click();
 	await healthy(page);
 }
 async function finish(page: Page) {
@@ -97,6 +100,9 @@ for (const mode of ['Americano', 'Mexicano', 'Team Americano', 'Team Mexicano'])
 		const payload = JSON.parse(await readFile((await download.path())!, 'utf8'));
 		expect(payload.metadata.status).toBe('completed');
 		expect(payload.state.players).toHaveLength(4);
+		expect(
+			payload.state.schedule.filter((round: { completed?: boolean }) => round.completed)
+		).toHaveLength(1);
 		await page.getByRole('searchbox').fill('no such tournament');
 		await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
 		await page.getByRole('searchbox').fill('');
@@ -106,6 +112,58 @@ for (const mode of ['Americano', 'Mexicano', 'Team Americano', 'Team Mexicano'])
 		await healthy(page);
 	});
 }
+
+test('finishing counts the timed round once and keeps incomplete scores editable', async ({
+	page
+}) => {
+	await page.goto('/tournament/generator');
+	await page.getByRole('button', { name: /Total Points/ }).click();
+	await page.getByRole('option', { name: 'Timed', exact: true }).click();
+	await page
+		.getByText('Duration (min)', { exact: true })
+		.locator('../..')
+		.getByRole('button', { name: '+' })
+		.click();
+	await players(page, ['Anna', 'Bo', 'Cia', 'Dan']);
+	await start(page);
+
+	const tryFinish = async () => {
+		await page.getByRole('button', { name: 'Finish tournament', exact: true }).click();
+		await page.getByRole('button', { name: 'Finish & Celebrate', exact: true }).click();
+	};
+	await tryFinish();
+	await expect(
+		page.getByText('Enter the scores for the first round before finishing the tournament.')
+	).toBeVisible();
+	const home = page.getByRole('textbox', { name: /team 1 score/ });
+	const away = page.getByRole('textbox', { name: /team 2 score/ });
+	await home.fill('15');
+	await home.press('Escape');
+	await tryFinish();
+	await expect(page.getByText(/Check the scores for round 1/)).toBeVisible();
+	expect(await page.evaluate(() => localStorage.getItem('padel_history_v1'))).toBeNull();
+
+	const picker = page.locator('details.score-choices');
+	await picker.getByText('Pick a score', { exact: true }).click();
+	await picker.getByRole('group').nth(1).getByRole('button', { name: '18', exact: true }).click();
+	await page.reload();
+	await expect(home).toHaveValue('15');
+	await expect(away).toHaveValue('18');
+	await finish(page);
+	const history = await page.evaluate(() => JSON.parse(localStorage.getItem('padel_history_v1')!));
+	expect(history).toHaveLength(1);
+	const { data, summary } = history[0];
+	expect(data.schedule).toHaveLength(1);
+	expect(data.schedule[0].completed).toBe(true);
+	expect(summary.roundCount).toBe(1);
+	const match = data.schedule[0].matches[0];
+	expect([match.score1, match.score2]).toEqual([15, 18]);
+	expect(match.team2.map((p: { name: string }) => p.name)).toContain(summary.winner);
+	for (const player of data.leaderboard) {
+		const won = match.team2.some((p: { id: string }) => p.id === player.id);
+		expect([player.played, player.wins, player.points]).toEqual([1, won ? 1 : 0, won ? 18 : 15]);
+	}
+});
 
 test('team capacity supports four teams on two courts', async ({ page }) => {
 	await page.goto('/tournament/generator');
@@ -152,6 +210,7 @@ test('Bracket: tied scores, finalists, result correction, finish', async ({ page
 	await page.goto('/tournament/bracket');
 	await players(page, ['Anna', 'Bo', 'Cia', 'Dan']);
 	await start(page, 'Generate Bracket');
+	await expect(page.getByRole('button', { name: 'Add late player' })).toHaveCount(0);
 	for (let m = 1; m <= 2; m++) {
 		await page
 			.getByRole('spinbutton', { name: `Semi-Finals match ${m} team 1 score`, exact: true })
@@ -180,6 +239,7 @@ test('sharing: create, update, independent spectator and new tournament isolatio
 	browser
 }) => {
 	test.setTimeout(60_000);
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 	await page.goto('/tournament/generator');
 	await players(page, ['Anna', 'Bo', 'Cia', 'Dan']);
 	await start(page);
@@ -195,12 +255,16 @@ test('sharing: create, update, independent spectator and new tournament isolatio
 	await page.getByRole('button', { name: 'Share link', exact: true }).click();
 	const response = await update;
 	expect(response.status()).toBe(200);
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe(new URL('/tournament/session/?code=' + first.shareCode, page.url()).href);
+	const shareLink = await page.evaluate(() => navigator.clipboard.readText());
 	const viewerContext = await browser.newContext({ viewport: { width: 320, height: 740 } });
 	const viewer = await viewerContext.newPage();
-	await viewer.goto(`/tournament/session/${first.shareCode}`);
-	await expect(
-		viewer.getByRole('button', { name: 'Open editable copy', exact: true })
-	).toBeVisible();
+	const document = await viewer.goto(shareLink);
+	expect(document?.status()).toBe(200);
+	expect((await viewer.reload())?.status()).toBe(200);
+	await expect(viewer.getByText('Tournament options', { exact: true })).toBeVisible();
 	await scoreRound(page);
 	await expect(viewer.getByRole('heading', { name: /Round 2/, exact: false })).toBeVisible({
 		timeout: 12000
@@ -248,6 +312,7 @@ test('mobile navigation, support search, invalid file and missing session recove
 		page.getByText('The file is not a valid tournament export.', { exact: true })
 	).toBeVisible();
 	await page.goto('/tournament/session/NOTFOUND');
+	await expect(page).toHaveURL(/\/tournament\/session\/\?code=NOTFOUND$/);
 	await expect(page.getByText('Tournament code not found.', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Back to history', exact: true }).click();
 	await expect(
@@ -385,10 +450,12 @@ for (const format of ['bracket', 'winners-court'])
 		});
 		const viewer = await viewerContext.newPage();
 		await viewer.goto(new URL('/tournament/session/' + data.shareCode, page.url()).href);
-		await expect(
-			viewer.getByRole('button', { name: 'Open editable copy', exact: true })
-		).toBeVisible();
+		await expect(viewer.getByText('Tournament options', { exact: true })).toBeVisible();
 		await healthy(viewer);
+		const follow = viewer.getByRole('region', { name: 'Follow me' });
+		await follow.getByRole('combobox').selectOption({ label: 'Anna' });
+		await expect(follow).toContainText('Against');
+		await expect(follow).toContainText('Round 1');
 		if (format === 'bracket') {
 			await expect(viewer.getByRole('spinbutton').first()).toBeVisible();
 			await expect(viewer.getByRole('spinbutton').first()).toBeDisabled();
@@ -396,6 +463,11 @@ for (const format of ['bracket', 'winners-court'])
 			await expect(viewer.getByRole('button', { name: /^Team 1/ }).first()).toBeDisabled();
 			await expect(viewer.getByRole('button', { name: /ADVANCE TO ROUND/ })).toHaveCount(0);
 		}
+		await viewer.getByRole('link', { name: 'TV view' }).click();
+		const board = viewer.getByRole('region', { name: 'TV scoreboard' });
+		await expect(board).toContainText('Anna');
+		await expect(board.locator('.padel-court').first()).toBeVisible();
+		await expect(board.locator('input')).toHaveCount(0);
 		await viewerContext.close();
 	});
 
@@ -407,12 +479,37 @@ test('division full schedule dialog and all round completion', async ({ page }) 
 	await page.getByRole('button', { name: 'View Full Schedule Matrix', exact: true }).click();
 	await healthy(page);
 	await page.keyboard.press('Escape');
-	for (let round = 0; round < 12; round++) {
-		if (!(await page.getByRole('button', { name: /^Finish round \d+$/ }).count())) break;
+	await expect(page.getByRole('button', { name: 'Add late player' })).toHaveCount(0);
+	for (let round = 0; round < 6; round++) await scoreRound(page);
+	for (let wave = 0; wave < 2; wave++) {
+		await expect(page.getByRole('heading', { name: 'Semifinal', exact: true })).toBeVisible();
+		await expect(page.getByRole('textbox', { name: /team 1 score/ })).toHaveCount(1);
+		if (wave === 0) {
+			await scoreRound(page, '12', '12');
+			await expect(page.getByRole('heading', { name: 'Semifinal', exact: true })).toBeVisible();
+		}
 		await scoreRound(page);
 	}
+	await expect(page.getByRole('heading', { name: 'Final', exact: true })).toBeVisible();
+	await scoreRound(page);
+	await expect(page.locator('#finish-round')).toHaveCount(0);
 	await healthy(page);
 	await finish(page);
+	const champion = await page
+		.getByText('CHAMPION', { exact: true })
+		.locator('..')
+		.getByRole('heading')
+		.innerText();
+	const created = page.waitForResponse(
+		(r) => r.url().endsWith('/tournament-sessions') && r.request().method() === 'POST'
+	);
+	await page.getByRole('button', { name: 'Share link', exact: true }).click();
+	const { shareCode } = await (await created).json();
+	await page.goto('/tournament/session/?code=' + shareCode);
+	await expect(page.getByRole('heading', { name: 'Group stage standings' })).toBeVisible();
+	await expect(
+		page.getByText('CHAMPION', { exact: true }).locator('..').getByRole('heading')
+	).toHaveText(champion);
 });
 
 for (const mode of ['Race to', 'Timed'])
@@ -576,8 +673,11 @@ test('division management, reassignment and two parallel divisions', async ({ pa
 		page,
 		Array.from({ length: 8 }, (_, i) => 'Mobile Team ' + (i + 1))
 	);
-	for (let i = 0; i < 4; i++)
-		await page.getByRole('button', { name: 'Cycle division', exact: true }).nth(i).click();
+	const cycle = page.getByRole('button', { name: 'Cycle division', exact: true });
+	await cycle.nth(0).click();
+	await expect(page.getByRole('button', { name: 'Generate Division Schedule' })).toBeDisabled();
+	await expect(page.getByText(/needs a second team to play a match/)).toBeVisible();
+	for (let i = 1; i < 4; i++) await cycle.nth(i).click();
 	await start(page, 'Generate Division Schedule');
 	await expect(page.getByRole('textbox', { name: /team 1 score/ })).toHaveCount(2);
 	await scoreRound(page);
@@ -656,6 +756,7 @@ test('an imported legacy tournament cannot publish into the previous host sessio
 });
 
 test('resume matchday from home and find the next missing court score', async ({ page }) => {
+	await page.addInitScript(() => localStorage.setItem('padelcompanion-theme', 'dark'));
 	await page.goto('/');
 	await expect(
 		page.locator('main').getByRole('link', { name: 'Create a tournament' })
@@ -665,6 +766,14 @@ test('resume matchday from home and find the next missing court score', async ({
 	await start(page);
 	const sheets = page.locator('.match-sheet');
 	expect(await sheets.count()).toBe(2);
+	const field = sheets.first().getByRole('textbox').first();
+	await expect(field).toHaveAttribute('placeholder', 'Enter');
+	await expect(field.locator('..')).toContainText('Points');
+	await field.focus();
+	await expect(field).toHaveCSS('outline-style', 'solid');
+	await field.fill('0');
+	await expect(field).toHaveValue('0');
+	await field.fill('');
 	await expect(page.locator('.round-progress a')).toHaveAttribute('href', '#score-0-0');
 	await sheets.first().locator('summary').click();
 	await sheets
@@ -747,4 +856,805 @@ test('choosing Mexicano on the home page opens its settings and preserves later 
 		'aria-pressed',
 		'true'
 	);
+});
+
+test('a manual rest moves Team Americano fixtures and survives reload', async ({ page }) => {
+	await page.goto('/tournament/generator');
+	await page.getByRole('switch', { name: 'Team Americano', exact: true }).check();
+	await players(page, ['Team A', 'Team B', 'Team C', 'Team D', 'Team E', 'Team F']);
+	await start(page);
+	await page.getByRole('button', { name: 'Team A (0)', exact: true }).click();
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Team A (0)', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await scoreRound(page);
+	await expect(
+		page
+			.getByText('Resting Players:', { exact: true })
+			.locator('..')
+			.getByText('Team A', { exact: true })
+	).toBeVisible();
+	await expect(page.locator('.match-grid').getByText('Team A', { exact: true })).toHaveCount(0);
+});
+
+test('late Winners Court entrant plays after joining the queue', async ({ page }) => {
+	await page.goto('/tournament/winners-court');
+	await players(page, ['Anna', 'Bo', 'Cia', 'Dan']);
+	await start(page, 'Start Winners Court');
+	await page.getByRole('button', { name: 'Add late player', exact: true }).click();
+	await page.getByRole('dialog').getByRole('textbox').fill('Elsa');
+	await page.getByRole('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+	await page.reload();
+	await page.getByRole('button', { name: /^Team 1 / }).click();
+	await page.getByRole('button', { name: 'ADVANCE TO ROUND 2', exact: true }).click();
+	await expect(page.getByRole('button', { name: /^Team [12] .*Elsa/ })).toBeVisible();
+});
+
+test('five entrants finish a bracket across a reload with exactly four scored matches', async ({
+	page
+}) => {
+	await page.goto('/tournament/bracket');
+	await players(page, ['Alfa', 'Bravo', 'Charlie', 'Delta', 'Echo']);
+	await start(page, 'Generate Bracket');
+	let scored = 0;
+	for (const round of ['Quarter-Finals', 'Semi-Finals', 'Final']) {
+		const home = page.getByRole('spinbutton', {
+			name: new RegExp('^' + round + ' match [0-9]+ team 1 score$')
+		});
+		for (let i = 0; i < (await home.count()); i++) {
+			const field = home.nth(i);
+			if (await field.isDisabled()) continue;
+			const label = await field.getAttribute('aria-label');
+			await field.fill('6');
+			await page
+				.getByRole('spinbutton', { name: label!.replace('team 1', 'team 2'), exact: true })
+				.fill('3');
+			scored++;
+		}
+		if (round === 'Quarter-Finals') await page.reload();
+	}
+	expect(scored).toBe(4);
+	await finish(page);
+	await page.goto('/tournament/history');
+	const downloadEvent = page.waitForEvent('download');
+	await page.getByTitle('Download JSON', { exact: true }).click();
+	const saved = JSON.parse(await readFile((await (await downloadEvent).path())!, 'utf8'));
+	expect(saved.state.bracket.matches.at(-1).winnerId).toBeTruthy();
+});
+
+test('Americano skill levels persist and generate closer matches with every partner', async ({
+	page
+}, testInfo) => {
+	if (testInfo.project.name === 'desktop') await page.setViewportSize({ width: 1280, height: 800 });
+	const names = ['Ada', 'Bo', 'Cia', 'Dan', 'Eva', 'Flo', 'Gia', 'Han'];
+	const skills = [7, 3, 4, 8, 2, 6, 9, 5];
+	await page.goto('/tournament/generator');
+	const balance = page.getByRole('switch', { name: 'Balance by skill level' });
+	await expect(balance).not.toBeChecked();
+	const teamMode = page.getByRole('switch', { name: 'Team Americano' });
+	await teamMode.check();
+	await expect(balance).toHaveCount(0);
+	await teamMode.uncheck();
+	await page.getByRole('button', { name: 'Mexicano', exact: true }).click();
+	await expect(balance).toHaveCount(0);
+	await page.getByRole('button', { name: 'Americano', exact: true }).click();
+	await balance.check();
+	await players(page, names);
+	for (const [i, name] of names.entries()) {
+		const level = page.getByRole('combobox', { name: 'Skill level for ' + name });
+		await expect(level).toHaveValue('5');
+		await level.selectOption(String(skills[i]));
+	}
+	await page.reload();
+	await expect(balance).toBeChecked();
+	await page.getByRole('button', { name: '2. Players', exact: true }).click();
+	for (const [i, name] of names.entries()) {
+		await expect(page.getByRole('combobox', { name: 'Skill level for ' + name })).toHaveValue(
+			String(skills[i])
+		);
+	}
+	await start(page);
+	const rounds = (await page.evaluate(
+		() => JSON.parse(localStorage.getItem('tournament-state')!).allRounds
+	)) as {
+		matches: {
+			team1: { name: string; skill: number }[];
+			team2: { name: string; skill: number }[];
+		}[];
+	}[];
+	const partnerships = new Set<string>();
+	const gaps: number[] = [];
+	for (const round of rounds) {
+		for (const { team1, team2 } of round.matches) {
+			for (const team of [team1, team2])
+				partnerships.add(
+					team
+						.map((p) => p.name)
+						.sort()
+						.join('/')
+				);
+			gaps.push(Math.abs(team1[0].skill + team1[1].skill - team2[0].skill - team2[1].skill));
+		}
+	}
+	expect(rounds).toHaveLength(7);
+	expect(partnerships.size).toBe(28);
+	// The standard draw for these same levels has a total gap of 44 and a worst gap of 12.
+	expect(gaps.reduce((a, b) => a + b, 0)).toBeLessThan(44);
+	expect(Math.max(...gaps)).toBeLessThan(12);
+	await scoreRound(page);
+	await expect(page.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible();
+});
+
+test('follow me on mobile: 16 entrants, private ratings and the full live standings', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(90000);
+	const names = Array.from({ length: 16 }, (_, i) => 'Player ' + String(i + 1).padStart(2, '0'));
+	await page.goto('/tournament/generator');
+	await page.getByRole('switch', { name: 'Balance by skill level' }).check();
+	await players(page, names);
+	await page
+		.getByRole('combobox', { name: 'Skill level for Player 01', exact: true })
+		.selectOption('9');
+	await start(page);
+	const created = page.waitForResponse(
+		(r) => r.url().endsWith('/tournament-sessions') && r.request().method() === 'POST'
+	);
+	await page.getByRole('button', { name: 'Share link', exact: true }).click();
+	const response = await created;
+	expect(response.status()).toBe(201);
+	expect(response.request().postData()).not.toContain('"skill":');
+	const shared = await response.json();
+	const { state } = shared.snapshot;
+	expect(JSON.stringify(state)).not.toContain('"skill":');
+	const local = await page.evaluate(() => JSON.parse(localStorage.getItem('tournament-state')!));
+	expect(local.players.find((p: { name: string }) => p.name === 'Player 01').skill).toBe(9);
+	const context = await browser.newContext({
+		viewport: { width: 320, height: 740 },
+		isMobile: true,
+		hasTouch: true
+	});
+	try {
+		const viewer = await context.newPage();
+		const url = new URL('/tournament/session/?code=' + shared.shareCode, page.url()).href;
+		await viewer.goto(url);
+		const card = viewer.getByRole('region', { name: 'Follow me' });
+		const select = card.getByRole('combobox', { name: 'Follow me' });
+		await expect(select.locator('option')).toHaveCount(17);
+		const current = state.schedule[0].matches[0];
+		await select.selectOption(String(current.team1[0].id));
+		await expect(card).toContainText('With ' + current.team1[1].name);
+		await expect(card).toContainText(
+			'Against ' + current.team2.map((p: { name: string }) => p.name).join(' / ')
+		);
+		const rest = state.schedule[0].byes[0];
+		await select.selectOption(String(rest.id));
+		await expect(card).toContainText('Resting · Round 1');
+		await expect(card.getByText('Next match', { exact: true })).toBeVisible();
+		await viewer.reload();
+		await expect(select).toHaveValue(String(rest.id));
+		await expect(card).toContainText('Resting · Round 1');
+		const aside = viewer.getByRole('complementary', { name: 'Standings' });
+		await expect(aside).toHaveCount(0);
+		await expect(card).not.toContainText('Rank');
+		const updated = page.waitForResponse(
+			(r) => r.url().includes('/snapshot') && r.request().method() === 'PUT'
+		);
+		await scoreRound(page);
+		expect((await updated).request().postData()).not.toContain('"skill":');
+		await expect(viewer.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible({
+			timeout: 14000
+		});
+		await expect(card).not.toContainText('Resting · Round 1');
+		const eye = page.getByRole('button', { name: 'Toggle scores', exact: true });
+		if ((await eye.getAttribute('aria-pressed')) !== 'true') await eye.click();
+		await page.getByRole('button', { name: 'Wins', exact: true }).click();
+		await expect(aside).toContainText('16 active · Wins', { timeout: 14000 });
+		await page.getByRole('button', { name: /Show All/ }).click();
+		const hostRows = page.locator('#leaderboard-full tbody tr');
+		await expect(hostRows).toHaveCount(16);
+		const hostNames = await hostRows.locator('td:nth-child(2)').allTextContents();
+		const viewerRows = aside.locator('div.grid');
+		await expect(viewerRows).toHaveCount(16);
+		expect(
+			(await viewerRows.locator('span:nth-child(2)').allTextContents()).map((s) => s.trim())
+		).toEqual(hostNames.map((s) => s.trim()));
+		await select.selectOption({ label: hostNames[15].trim() });
+		await expect(card).toContainText('Rank 16');
+		await healthy(viewer);
+		await eye.click();
+		await expect(aside).toHaveCount(0, { timeout: 14000 });
+		await expect(card).not.toContainText('Rank');
+		await viewer.getByText('Tournament options', { exact: true }).click();
+		await viewer.getByRole('button', { name: 'Open editable copy' }).click();
+		await expect(viewer.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible();
+		const copy = await viewer.evaluate(() => localStorage.getItem('tournament-state'));
+		expect(copy).toBeTruthy();
+		expect(copy).not.toContain('"skill":');
+		// A different share code on the same device starts without a followed player.
+		const other = await page.request.post(new URL('/api/tournament-sessions', page.url()).href, {
+			data: { snapshot: shared.snapshot }
+		});
+		expect(other.status()).toBe(201);
+		const secondCode = (await other.json()).shareCode;
+		await viewer.goto(new URL('/tournament/session/?code=' + secondCode, page.url()).href);
+		await expect(select).toHaveValue('');
+		await viewer.goto(url);
+		await expect(select).toHaveValue(
+			String(state.players.find((p: { name: string }) => p.name === hostNames[15].trim()).id)
+		);
+		await eye.click();
+		await expect(card).toContainText('Rank 16', { timeout: 14000 });
+	} finally {
+		await context.close();
+	}
+});
+
+test('booking preview and QR lead a mobile player into Follow me', async ({
+	page,
+	browser
+}, testInfo) => {
+	await page.goto('/tournament/generator');
+	await players(page, ['Ada', 'Bo', 'Cia', 'Dan', 'Eva', 'Flo', 'Gia', 'Han']);
+	const preview = page.getByRole('region', { name: 'Booking preview' });
+	await expect(preview).toContainText('7 matches per player');
+	await expect(preview).toContainText('7 rounds');
+	const booking = preview.getByRole('spinbutton', { name: 'Booking length (min)' });
+	await booking.fill('90');
+	await expect(preview).toContainText('Over booking by 15 min.');
+	await preview.getByRole('spinbutton', { name: 'Minutes per round' }).fill('12');
+	await expect(preview).toContainText('Fits with 6 min to spare.');
+	await booking.fill('84');
+	await expect(preview).toContainText('Fits exactly.');
+	await page.reload();
+	await expect(preview).toContainText('Fits exactly.');
+	await healthy(page);
+	await start(page);
+	const actual = await page.evaluate(() => {
+		const draw = JSON.parse(localStorage.getItem('tournament-state')!);
+		return {
+			rounds: draw.allRounds.length,
+			games: draw.players.map(
+				(p: { id: string }) =>
+					draw.allRounds.filter(
+						(round: { byes: { id: string }[] }) => !round.byes.some((bye) => bye.id === p.id)
+					).length
+			)
+		};
+	});
+	expect(actual).toEqual({ rounds: 7, games: Array(8).fill(7) });
+	const qr = page.getByRole('button', { name: 'Show QR code' });
+	await qr.click();
+	const dialog = page.getByRole('dialog', { name: 'Scan to follow your matches' });
+	const image = dialog.getByRole('img', { name: 'QR code to open Follow me' });
+	await expect(image).toBeVisible();
+	await healthy(page);
+	await image.evaluate((img: HTMLImageElement) => img.decode());
+	await expect(image).toBeInViewport({ ratio: 0.99 });
+	await page.screenshot({ path: testInfo.outputPath('follow-qr.png') });
+	const url = (await dialog.getByRole('link', { name: 'Open Follow me' }).getAttribute('href'))!;
+	expect(url).toMatch(/\/tournament\/session\/\?code=[A-Z0-9]+#follow-me$/);
+	const player = await browser.newPage({
+		viewport: { width: 320, height: 740 },
+		isMobile: true,
+		hasTouch: true
+	});
+	try {
+		const doc = await player.goto(url);
+		expect(doc?.status()).toBe(200);
+		const follow = player.getByRole('combobox', { name: 'Follow me' });
+		await expect(follow).toBeFocused();
+		await follow.selectOption({ label: 'Ada' });
+		await expect(player.getByRole('region', { name: 'Follow me' })).toContainText('Round 1');
+		await healthy(player);
+		await player.setViewportSize({ width: 1280, height: 800 });
+		const plain = new URL(url);
+		plain.hash = '';
+		await player.goto(plain.href);
+		await player.reload();
+		const toggle = player.getByRole('button', { name: 'Follow me', exact: true });
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await expect(follow).toBeHidden();
+		await toggle.click();
+		await expect(follow.locator('option:checked')).toHaveText('Ada');
+		await toggle.click();
+		await player.setViewportSize({ width: 390, height: 844 });
+		await expect(follow).toBeVisible();
+		await expect(toggle).toBeHidden();
+		await player.setViewportSize({ width: 1280, height: 800 });
+		await expect(follow).toBeHidden();
+		await player.goto(url);
+		await expect(follow).toBeFocused();
+	} finally {
+		await player.close();
+	}
+	await dialog.getByRole('button', { name: 'Close' }).click();
+	await expect(qr).toBeFocused();
+	await page.reload();
+	await qr.click();
+	await expect(dialog.getByRole('link', { name: 'Open Follow me' })).toHaveAttribute('href', url);
+});
+test('open rotation booking respects time and active courts on mobile', async ({ page }) => {
+	await page.goto('/tournament/generator');
+	await page.getByRole('button', { name: 'Mexicano', exact: true }).click();
+	await players(
+		page,
+		Array.from({ length: 13 }, (_, i) => 'Player ' + (i + 1))
+	);
+	const preview = page.getByRole('region', { name: 'Booking preview' });
+	await expect(preview).toContainText('8 of 13 players');
+	await preview.getByRole('spinbutton', { name: 'Booking length (min)' }).fill('90');
+	await expect(preview).toContainText('6 full rounds fit · about 3–4 matches per player');
+	await page.getByRole('button', { name: '1. Settings', exact: true }).click();
+	await page.getByRole('button', { name: /Total Points/ }).click();
+	await page.getByRole('option', { name: 'Timed', exact: true }).click();
+	await expect(preview).toContainText('Timed round · 11 min');
+	await expect(preview).toContainText('8 full rounds fit · about 4–5 matches per player');
+	await start(page);
+	expect(
+		await page.evaluate(
+			() => JSON.parse(localStorage.getItem('tournament-state')!).timer.remainingSeconds
+		)
+	).toBe(660);
+});
+
+test('QR player reports persist while the organizer is away and show the corrected score', async ({
+	page,
+	browser
+}, info) => {
+	await page.goto('/tournament/generator');
+	await players(
+		page,
+		Array.from({ length: 13 }, (_, i) => 'Player ' + (i + 1))
+	);
+	await start(page);
+	await page.getByRole('button', { name: 'Show QR code' }).click();
+	const dialog = page.getByRole('dialog');
+	const url = (await dialog.getByRole('link', { name: 'Open Follow me' }).getAttribute('href'))!;
+	const qrImage = dialog.getByRole('img', { name: 'QR code to open Follow me' });
+	await qrImage.evaluate((image: HTMLImageElement) => image.decode());
+	await expect(qrImage).toBeInViewport({ ratio: 0.99 });
+	await page.screenshot({ path: info.outputPath('report-qr.png') });
+	const activeUrl = page.url();
+	const round = await page.evaluate(
+		() => JSON.parse(localStorage.getItem('tournament-state')!).schedule[0]
+	);
+	await page.goto('about:blank');
+	const mobile = await browser.newPage({
+		viewport: { width: 320, height: 740 },
+		isMobile: true,
+		hasTouch: true
+	});
+	try {
+		expect((await mobile.goto(url))?.status()).toBe(200);
+		const follow = mobile.getByRole('region', { name: 'Follow me' });
+		const select = follow.getByRole('combobox');
+		const form = mobile.getByRole('form', { name: 'Report your result' });
+		await expect(form).toHaveCount(0);
+		await select.selectOption(String(round.byes[0].id));
+		await expect(follow).toContainText('Resting');
+		await expect(mobile.getByRole('button', { name: 'Minimal', exact: true })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		const courts = mobile.getByRole('button', { name: 'Court view', exact: true });
+		await courts.click();
+		await expect(mobile.locator('article .padel-court')).toHaveCount(round.matches.length);
+		await expect(form).toHaveCount(0);
+		await select.selectOption(String(round.matches[0].team2[0].id));
+		await form.getByRole('textbox').first().fill('16');
+		await expect(form.getByRole('textbox').nth(1)).toHaveValue('8');
+		await mobile.getByRole('button', { name: 'Minimal', exact: true }).click();
+		await expect(follow.getByRole('textbox').first()).toHaveValue('16');
+		await courts.click();
+		await expect(mobile.locator('article#my-match').getByRole('textbox').first()).toHaveValue('16');
+		await expect(mobile.locator('article:not(#my-match)').getByRole('textbox')).toHaveCount(0);
+		await healthy(mobile);
+		await mobile.route('**/reports', (route) => route.abort(), { times: 1 });
+		await form.getByRole('button', { name: 'Submit result' }).click();
+		await expect(form.getByRole('alert')).toContainText('Try again when online');
+		await expect(form.getByRole('textbox').first()).toHaveValue('16');
+		await form.getByRole('button', { name: 'Submit result' }).click();
+		await expect(mobile.locator('#my-match')).toContainText('16 – 8');
+		await mobile.reload();
+		await expect(courts).toHaveAttribute('aria-pressed', 'true');
+		await expect(mobile.locator('#my-match')).toContainText('16 – 8');
+		await mobile.getByRole('button', { name: 'Minimal', exact: true }).click();
+		await expect(follow).toContainText('16 – 8');
+		await expect(mobile.locator('article.spectator-match').first().locator('strong')).toHaveText([
+			'16',
+			'8'
+		]);
+		await select.selectOption(String(round.matches[0].team1[0].id));
+		await expect(follow).toContainText('16 – 8');
+		await expect(form).toHaveCount(0);
+		await page.goto(activeUrl);
+		await expect(page.getByRole('button', { name: 'Minimal', exact: true })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await page.getByRole('button', { name: 'Court view', exact: true }).click();
+		await expect(page.locator('.match-sheet .padel-court')).toHaveCount(round.matches.length);
+		await healthy(page);
+		const hostScore = page.getByRole('textbox', {
+			name: 'Round 1 match 1 team 1 score',
+			exact: true
+		});
+		await expect(hostScore).toHaveValue('16', { timeout: 14000 });
+		await hostScore.fill('14');
+		await hostScore.press('Tab');
+		await expect(follow).toContainText('14 – 10', { timeout: 14000 });
+		await mobile.reload();
+		await expect(follow).toContainText('14 – 10');
+		await expect(form).toHaveCount(0);
+		await scoreRound(page);
+		await expect(mobile.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible({
+			timeout: 14000
+		});
+	} finally {
+		await mobile.close();
+	}
+});
+
+for (const format of ['bracket', 'winners-court'])
+	for (const courtView of [false, true])
+		test(
+			format +
+				' accepts a player report and organizer correction on mobile in ' +
+				(courtView ? 'Court view' : 'Minimal'),
+			async ({ page, browser }) => {
+				await page.goto('/tournament/' + format);
+				await players(page, ['Ada', 'Bo', 'Cia', 'Dan']);
+				await start(page, format === 'bracket' ? 'Generate Bracket' : 'Start Winners Court');
+				await page.getByRole('button', { name: 'Show QR code' }).click();
+				const dialog = page.getByRole('dialog');
+				const url = (await dialog
+					.getByRole('link', { name: 'Open Follow me' })
+					.getAttribute('href'))!;
+				await dialog.getByRole('button', { name: 'Close' }).click();
+				const mobile = await browser.newPage({
+					viewport: { width: 320, height: 740 },
+					isMobile: true,
+					hasTouch: true
+				});
+				try {
+					await mobile.goto(url);
+					if (courtView) {
+						await page.getByRole('button', { name: 'Court view', exact: true }).click();
+						await mobile.getByRole('button', { name: 'Court view', exact: true }).click();
+					}
+					const follow = mobile.getByRole('region', { name: 'Follow me' });
+					await follow.getByRole('combobox').selectOption({ label: 'Ada' });
+					const form = mobile.getByRole('form');
+					if (format === 'bracket') {
+						await form.getByRole('textbox').first().fill('6');
+						await form.getByRole('textbox').nth(1).fill('6');
+						await form.getByRole('button').click();
+						await expect(form.getByRole('alert')).toContainText('require a winner');
+						await form.getByRole('textbox').nth(1).fill('4');
+						await form.getByRole('button').click();
+						await expect(page.getByRole('spinbutton').first()).toHaveValue('6', { timeout: 14000 });
+						await page.getByRole('spinbutton').first().fill('2');
+						if (courtView)
+							await expect(
+								mobile.locator('.padel-court').first().locator('strong').first()
+							).toHaveText('2', { timeout: 14000 });
+						else
+							await expect(mobile.getByRole('spinbutton').first()).toHaveValue('2', {
+								timeout: 14000
+							});
+					} else {
+						await form.getByRole('radio').first().check();
+						await form.getByRole('button').click();
+						const winner = page.getByRole('button', { name: /^Team 1/ }).first();
+						await expect(winner).toHaveAttribute('aria-pressed', 'true', { timeout: 14000 });
+						await page
+							.getByRole('button', { name: /^Team 2/ })
+							.first()
+							.click();
+
+						if (courtView)
+							await expect(
+								mobile.locator('#my-match .court-half').nth(1).locator('strong')
+							).toHaveText('Won', { timeout: 14000 });
+						else
+							await expect(mobile.getByRole('button', { name: /^Team 2/ }).first()).toHaveAttribute(
+								'aria-pressed',
+								'true',
+								{ timeout: 14000 }
+							);
+					}
+					await healthy(mobile);
+				} finally {
+					await mobile.close();
+				}
+			}
+		);
+
+for (const view of ['Minimal', 'Court view']) {
+	test(`mobile spectator safeguards in ${view}`, async ({ page, context }) => {
+		await page.goto('/tournament/generator');
+		await players(
+			page,
+			Array.from({ length: 13 }, (_, i) => 'Player ' + (i + 1))
+		);
+		await start(page);
+		const created = page.waitForResponse(
+			(r) => r.url().endsWith('/tournament-sessions') && r.request().method() === 'POST'
+		);
+		await page.getByRole('button', { name: 'Share link', exact: true }).click();
+		const shared = await (await created).json();
+		await page.goto('/tournament/session/?code=' + shared.shareCode + '#follow-me');
+		const select = page.getByRole('combobox', { name: 'Follow me' });
+		await page.getByRole('button', { name: view, exact: true }).click();
+		const state = shared.snapshot.state;
+		const resting = state.schedule[0].byes[0];
+		await select.selectOption(String(resting.id));
+		const card = page.getByRole('region', { name: 'Follow me' });
+		await expect(card).toContainText('Resting · Round 1');
+		type Fixture = { court: number; team1: (typeof resting)[]; team2: (typeof resting)[] };
+		const fixtures = state.allRounds
+			.slice(1)
+			.flatMap((round: { number: number; matches: Fixture[] }) =>
+				round.matches.map((match) => ({ ...match, number: round.number }))
+			);
+		const next = fixtures.find((m: Fixture) =>
+			[...m.team1, ...m.team2].some((p) => p.id === resting.id)
+		);
+		const [team, against] = next.team1.some((p: typeof resting) => p.id === resting.id)
+			? [next.team1, next.team2]
+			: [next.team2, next.team1];
+		await expect(card.getByText('Next match', { exact: true })).toBeVisible();
+		await expect(card).toContainText(`Round ${next.number} · Court ${next.court}`);
+		await expect(card).toContainText(
+			'With ' + team.find((p: typeof resting) => p.id !== resting.id).name
+		);
+		await expect(card).toContainText(
+			'Against ' + against.map((p: typeof resting) => p.name).join(' / ')
+		);
+		const aside = page.getByRole('complementary', { name: 'Standings' });
+		await expect(aside).toHaveCount(0);
+		await expect(page.getByText('Participants', { exact: true })).toHaveCount(0);
+		const current = state.schedule[0].matches[0].team1[0];
+		await select.selectOption(String(current.id));
+		const draft = page
+			.getByRole('form', { name: 'Report your result' })
+			.getByRole('textbox')
+			.first();
+		await draft.fill('13');
+		await context.setOffline(true);
+		await expect(page.getByText('Reconnecting…', { exact: true })).toBeVisible({ timeout: 16000 });
+		await expect(page.getByRole('status').filter({ hasText: 'Reconnecting' })).toContainText(
+			/received at .*\d/
+		);
+		await expect(page.getByText('Reconnecting…', { exact: true })).toBeInViewport();
+		await expect(page.getByText('Last known round', { exact: true })).toBeVisible();
+		await expect(draft).toHaveValue('13');
+		await context.setOffline(false);
+		await expect(page.getByText('Now playing', { exact: true })).toBeVisible({ timeout: 12000 });
+		await expect(page.getByText('Reconnecting…', { exact: true })).toBeHidden();
+		await expect(draft).toHaveValue('13');
+		await expect(aside).toHaveCount(0);
+		const action = page.getByRole('button', { name: 'Open editable copy' });
+		await expect(action).toBeHidden();
+		await page.getByText('Tournament options', { exact: true }).click();
+		const localSave = () => page.evaluate(() => localStorage.getItem('tournament-state'));
+		const before = await localSave();
+		await action.click();
+		const dialog = page.getByRole('dialog', { name: 'Replace local tournament?' });
+		await expect(dialog).toContainText('Americano tournament');
+		await healthy(page);
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toBeHidden();
+		expect(await localSave()).toBe(before);
+		await action.click();
+		await dialog.getByRole('button', { name: 'Replace with copy' }).click();
+		await expect(page).toHaveURL(/\/tournament\/generator\/?$/);
+		await page.reload();
+		await expect(page.getByRole('heading', { name: 'Round 1', exact: true })).toBeVisible();
+		const copy = JSON.parse((await localSave())!);
+		expect(copy.tournamentId).not.toBe(JSON.parse(before!).tournamentId);
+		expect(copy.players).toHaveLength(state.players.length);
+		expect(copy.players).toMatchObject(state.players);
+		await healthy(page);
+	});
+}
+
+test('hall TV shows live rounds, rotates courts and restores the player view', async ({
+	page,
+	browser
+}) => {
+	test.setTimeout(60000);
+	await page.goto('/tournament/generator');
+	await players(
+		page,
+		Array.from({ length: 20 }, (_, i) => 'Player ' + (i + 1))
+	);
+	await page.getByRole('button', { name: '1. Settings', exact: true }).click();
+	for (let i = 0; i < 3; i++)
+		await page.getByRole('button', { name: 'Increase courts', exact: true }).click();
+	await start(page);
+	const created = page.waitForResponse(
+		(r) => r.url().endsWith('/tournament-sessions') && r.request().method() === 'POST'
+	);
+	await page.getByRole('button', { name: 'Share link', exact: true }).click();
+	const { shareCode } = await (await created).json();
+	const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+	try {
+		await tv.goto(new URL('/tournament/session/?code=' + shareCode + '&view=tv', page.url()).href);
+		const board = tv.getByRole('region', { name: 'TV scoreboard' });
+		await expect(board.locator('.padel-court')).toHaveCount(4);
+		await expect(board.getByRole('heading', { name: 'Court 4' })).toBeInViewport({ ratio: 1 });
+		await expect(board.locator('.padel-court').last()).toBeInViewport({ ratio: 0.99 });
+		await expect(board.getByRole('heading', { name: 'Court 5' })).toBeVisible({ timeout: 16000 });
+		await board.getByRole('button', { name: 'Pause rotation' }).click();
+		await board.getByRole('button', { name: 'Next courts' }).click();
+		await expect(board.getByRole('heading', { name: 'Court 1' })).toBeVisible();
+		await board.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+		await expect(board.getByRole('button', { name: 'Exit fullscreen' })).toBeVisible();
+		const court = board.locator('article').first();
+		await court.getByRole('button', { name: 'Report result' }).click();
+		const report = tv.getByRole('dialog', { name: 'Court 1' });
+		await expect(report.getByRole('textbox')).toHaveCount(0);
+		const roster = report.getByRole('group', { name: 'Choose your name or team' });
+		await expect(roster.getByRole('button')).toHaveCount(4);
+		await roster.getByRole('button').nth(2).click();
+		await expect(report.locator('.court-half').nth(1)).toContainText('Your team');
+		const fields = report.getByRole('textbox');
+		await fields.first().fill('0');
+		await expect(fields.nth(1)).toHaveValue('24');
+		await expect(report).toContainText('Not submitted');
+		await report.getByRole('button', { name: 'Submit result' }).click();
+		await expect(report.getByRole('status')).toContainText('0 – 24');
+		await report.getByRole('button', { name: 'Close', exact: true }).click();
+		await expect(court.locator('.score strong')).toHaveText(['0', '24'], { timeout: 14000 });
+		await expect(court.getByRole('button', { name: 'Report result' })).toHaveCount(0);
+		const hostScore = page.getByRole('textbox', {
+			name: 'Round 1 match 1 team 1 score',
+			exact: true
+		});
+		await expect(hostScore).toHaveValue('0', { timeout: 14000 });
+		await hostScore.fill('11');
+		await hostScore.press('Tab');
+		await expect(court.locator('.score strong')).toHaveText(['11', '13'], { timeout: 14000 });
+		await board.getByRole('button', { name: 'Exit fullscreen' }).click();
+		await scoreRound(page);
+		await expect(board.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible({
+			timeout: 14000
+		});
+		await expect(tv.getByRole('complementary', { name: 'Standings' })).toHaveCount(0);
+		await board.getByRole('link', { name: 'Player view' }).click();
+		await expect(tv.getByRole('combobox', { name: 'Follow me' })).toBeVisible();
+	} finally {
+		await tv.close();
+	}
+});
+
+test('organizer decides a shared qualification place and reopens the semifinal draw', async ({
+	page
+}) => {
+	test.setTimeout(90000);
+	await page.goto('/tournament/division');
+	await players(page, ['Team A', 'Team B', 'Team C', 'Team D', 'Team E']);
+	await start(page, 'Generate Division Schedule');
+	for (let round = 0; round < 10; round++) await scoreRound(page, '12', '12');
+	const group = page.getByRole('group', { name: /Choose 4 of the 5 tied teams/ });
+	await expect(group).toBeVisible();
+	const confirm = page.getByRole('button', { name: 'Confirm qualifiers and start semifinals' });
+	await expect(confirm).toBeDisabled();
+	for (const name of ['Team B', 'Team C', 'Team D', 'Team E'])
+		await group.getByRole('checkbox', { name, exact: true }).check();
+	await confirm.click();
+	await expect(page.getByRole('heading', { name: 'Semifinal', exact: true })).toBeVisible();
+	await page.reload();
+	await scoreRound(page);
+	await scoreRound(page);
+	await expect(page.getByRole('heading', { name: 'Final', exact: true })).toBeVisible();
+	const ids = await page.evaluate(() =>
+		JSON.parse(localStorage.getItem('tournament-state-division')!)
+			.schedule.filter((r: any) => r.name === 'Semifinal')
+			.flatMap((r: any) => r.matches.flatMap((m: any) => [m.team1[0].name, m.team2[0].name]))
+	);
+	expect(ids.sort()).toEqual(['Team B', 'Team C', 'Team D', 'Team E']);
+	await scoreRound(page);
+	await finish(page);
+});
+
+test('fixed-pair booking identifies who cannot play before the start', async ({ page }) => {
+	await page.goto('/tournament/generator');
+	await page.getByRole('button', { name: 'Mexicano', exact: true }).click();
+	await players(page, ['Ada', 'Bo', 'Cia', 'Dan', 'Eva']);
+	const preview = page.getByRole('region', { name: 'Booking preview' });
+	await preview.getByRole('spinbutton', { name: 'Booking length (min)' }).fill('180');
+	for (const [i, [a, b]] of [
+		['Ada', 'Bo'],
+		['Cia', 'Dan']
+	].entries()) {
+		await page
+			.getByRole('button', { name: i ? 'Add Pair' : 'Add Fixed Pair', exact: true })
+			.click();
+		await page.getByRole('button', { name: /Select Player 1/ }).click();
+		await page.getByRole('option', { name: a, exact: true }).click();
+		await page.getByRole('button', { name: /Select Player 2/ }).click();
+		await page.getByRole('option', { name: b, exact: true }).click();
+		await page.getByRole('button', { name: 'Confirm Pair', exact: true }).click();
+		await expect(preview).toContainText(i ? '0–12' : '8–12');
+	}
+	await expect(preview).toContainText('No match available for Eva');
+	await preview.getByText('Matches within the booking', { exact: true }).click();
+	await expect(preview.getByRole('listitem').filter({ hasText: 'Eva' })).toContainText('0');
+	const generate = page.getByRole('button', { name: 'Generate Match Schedule', exact: true });
+	await expect(generate).toBeDisabled();
+	await preview.getByRole('spinbutton', { name: 'Booking length (min)' }).fill('');
+	await expect(preview).toContainText('No match available for Eva');
+	await expect(generate).toBeDisabled();
+	await page.getByRole('button', { name: 'Remove pair Cia and Dan', exact: true }).click();
+	await expect(generate).toBeEnabled();
+	await start(page);
+	await healthy(page);
+});
+
+for (const [count, expectedRange] of [
+	[13, '3–4'],
+	[23, '2–3']
+] as const)
+	test(`booked Americano counts match the started draw for ${count} players`, async ({ page }) => {
+		await page.goto('/tournament/generator');
+		await players(
+			page,
+			Array.from({ length: count }, (_, i) => 'Player ' + (i + 1))
+		);
+		const preview = page.getByRole('region', { name: 'Booking preview' });
+		await preview.getByRole('spinbutton', { name: 'Booking length (min)' }).fill('90');
+		await expect(preview).toContainText(expectedRange + ' matches per player within the booking');
+		await preview.getByText('Matches within the booking', { exact: true }).click();
+		const expected = await preview
+			.getByRole('listitem')
+			.evaluateAll((rows) =>
+				rows.map((row) => [
+					row.firstElementChild?.textContent,
+					Number(row.lastElementChild?.textContent)
+				])
+			);
+		await start(page);
+		const actual = await page.evaluate(() => {
+			const draw = JSON.parse(localStorage.getItem('tournament-state')!);
+			return draw.players.map((p: { id: string; name: string }) => [
+				p.name,
+				draw.allRounds
+					.slice(0, 6)
+					.filter((r: { byes: { id: string }[] }) => !r.byes.some((b) => b.id === p.id)).length
+			]);
+		});
+		expect(actual).toEqual(expected);
+	});
+
+test('a short booking and an optional match goal still allow a playable start', async ({
+	page
+}) => {
+	await page.goto('/tournament/generator');
+	await players(
+		page,
+		Array.from({ length: 8 }, (_, i) => 'Player ' + (i + 1))
+	);
+	const preview = page.getByRole('region', { name: 'Booking preview' });
+	const goal = preview.getByRole('spinbutton', { name: /Minimum matches per player/ });
+	const length = preview.getByRole('spinbutton', { name: 'Booking length (min)' });
+	await goal.fill('3');
+	await length.fill('30');
+	await expect(preview).toContainText('1 more round is needed beyond the booking');
+	await page.reload();
+	await expect(goal).toHaveValue('3');
+	await length.fill('45');
+	await expect(preview).toContainText('Fits within the booking');
+	await goal.fill('9');
+	await expect(preview).toContainText('guarantees 7 matches per player');
+	await goal.fill('');
+	await expect(preview.getByText(/The goal is higher/)).toHaveCount(0);
+	await length.fill('1');
+	await expect(preview).toContainText('0 full rounds fit');
+	await start(page);
 });

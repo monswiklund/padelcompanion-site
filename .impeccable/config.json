@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "src/lib/components/tournament/Schedule.svelte"
+        ],
+        "createdAt": "2026-11-29T13:45:35.794Z",
+        "reason": "Project design system: DESIGN.md specifies a narrow court-blue top edge and restrained corners on live match cards."
+      }
+    ]
+  }
+}

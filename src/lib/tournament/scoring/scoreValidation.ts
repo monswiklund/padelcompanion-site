@@ -21,6 +21,7 @@ export interface ScoreValidationOptions {
 	scoringMode: 'total' | 'race' | 'time';
 	pointsPerMatch: number;
 	requireScores?: boolean;
+	requireWinner?: boolean;
 }
 
 export function validateRoundScores(
@@ -49,7 +50,10 @@ export function validateRoundScores(
 			usedPlayers.add(player.id);
 		});
 
-		const scoreError = validateMatchScore(match, options);
+		const scoreError = validateMatchScore(match, {
+			...options,
+			requireWinner: options.requireWinner || round.name === 'Semifinal' || round.name === 'Final'
+		});
 		if (scoreError) errors.push(`${label}: ${scoreError}`);
 	});
 
@@ -60,7 +64,7 @@ export function validateMatchScore(
 	match: Pick<ScoreValidationMatch, 'score1' | 'score2'>,
 	options: ScoreValidationOptions
 ): string | null {
-	const { scoringMode, pointsPerMatch, requireScores = true } = options;
+	const { scoringMode, pointsPerMatch, requireScores = true, requireWinner = false } = options;
 	const { score1, score2 } = match;
 
 	if (score1 == null || score2 == null) {
@@ -69,6 +73,10 @@ export function validateMatchScore(
 
 	if (!isValidScoreValue(score1) || !isValidScoreValue(score2)) {
 		return 'scores must be whole numbers';
+	}
+
+	if (requireWinner && score1 === score2) {
+		return 'elimination matches require a winner';
 	}
 
 	if (scoringMode === 'total' && score1 + score2 !== pointsPerMatch) {
@@ -92,12 +100,13 @@ export function validateMatchScore(
 }
 
 export function isValidScoreValue(value: number): boolean {
-	return Number.isInteger(value) && value >= 0;
+	return Number.isSafeInteger(value) && value >= 0;
 }
 
-export function parseScoreInput(value: string, max: number): number | null {
+export function parseScoreInput(value: string, max = Infinity): number | null {
 	const trimmed = value.trim();
 	if (trimmed === '') return null;
 	if (!/^\d+$/.test(trimmed)) return null;
-	return Math.min(Number(trimmed), max);
+	const score = Number(trimmed);
+	return isValidScoreValue(score) ? Math.min(score, max) : null;
 }

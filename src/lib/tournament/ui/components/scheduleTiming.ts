@@ -21,8 +21,23 @@ function getScheduleAnchorTimestamp(state: TournamentState): number {
 	return getPlannedStartTimestamp(state.plannedStartTime);
 }
 
+export function roundMinutes(
+	state: Pick<TournamentState, 'scoringMode' | 'pointsPerMatch' | 'matchDuration'>
+) {
+	return (
+		(state.scoringMode === 'time' ? state.pointsPerMatch : state.matchDuration) ||
+		DEFAULT_MATCH_DURATION_MINUTES
+	);
+}
+
+export function divisionBuffer(format: string, rounds: number) {
+	return format === 'division'
+		? Math.min(EARLY_ROUND_BUFFER_ROUNDS, rounds) * EARLY_ROUND_BUFFER_MINUTES
+		: 0;
+}
+
 function getEstimatedRoundDurationSeconds(state: TournamentState, roundIdx: number): number {
-	const baseDurationMinutes = state.matchDuration || DEFAULT_MATCH_DURATION_MINUTES;
+	const baseDurationMinutes = roundMinutes(state);
 	const shouldIncludeWarmupBuffer =
 		state.format === 'division' && roundIdx < EARLY_ROUND_BUFFER_ROUNDS;
 

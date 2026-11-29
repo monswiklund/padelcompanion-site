@@ -4,6 +4,8 @@
  * Each division runs independently with its own courts.
  */
 
+import { generateTeamSchedule } from './americanoCore';
+
 interface Player {
 	id: string | number;
 	name: string;
@@ -25,7 +27,6 @@ interface Round {
 
 interface LogicalRound {
 	pairings: [Player, Player][];
-	byes: Player[];
 }
 
 /**
@@ -105,8 +106,7 @@ function generateRoundRobin(teams: Player[]): LogicalRound[] {
 		];
 
 		return customPairingsIndices.map((roundStr) => ({
-			pairings: roundStr.map((pair) => [t[pair[0]], t[pair[1]]] as [Player, Player]),
-			byes: []
+			pairings: roundStr.map((pair) => [t[pair[0]], t[pair[1]]] as [Player, Player])
 		}));
 	}
 
@@ -119,25 +119,18 @@ function generateRoundRobin(teams: Player[]): LogicalRound[] {
 
 	for (let r = 0; r < numRounds; r++) {
 		const roundPairings: [Player, Player][] = [];
-		const roundByes: Player[] = [];
 		const current = [fixed, ...rotating];
 
 		for (let i = 0; i < half; i++) {
 			const home = current[i];
 			const away = current[numTeams - 1 - i];
 
-			if (home.id === '__bye__' || away.id === '__bye__') {
-				const byePlayer = home.id === '__bye__' ? away : home;
-				if (byePlayer && byePlayer.id !== '__bye__') {
-					roundByes.push(byePlayer);
-				}
-				continue;
-			}
+			if (home.isBye || away.isBye) continue;
 
 			roundPairings.push([home, away]);
 		}
 
-		logicalRounds.push({ pairings: roundPairings, byes: roundByes });
+		logicalRounds.push({ pairings: roundPairings });
 
 		// Rotate: move last element to front of rotating array
 		rotating.unshift(rotating.pop()!);
@@ -151,6 +144,16 @@ import type { DivisionConfig } from '../core/state';
 export interface DivisionScheduleConfig {
 	players: Player[];
 	divisions: DivisionConfig[];
+}
+
+export function divisionRosterError(players: Player[], divisions: DivisionConfig[]): string {
+	if (players.length < 2) return 'Add at least two teams to start a division.';
+	for (const division of divisions) {
+		const members = players.filter((p) => (p.divisionId || divisions[0]?.id) === division.id);
+		if (members.length === 1)
+			return `Division ${division.name} needs a second team to play a match.`;
+	}
+	return '';
 }
 
 /**
@@ -188,18 +191,18 @@ export function generateDivisionSchedule(config: DivisionScheduleConfig): Round[
 			continue;
 		}
 
-		const logicalRounds = generateRoundRobin(teams);
-		const subRounds: LogicalRound[] = [];
-		const courtsForThisDivision = Math.max(1, div.courts); // Ensure at least 1 court per division
-
-		logicalRounds.forEach((roundPairings) => {
-			for (let idx = 0; idx < roundPairings.pairings.length; idx += courtsForThisDivision) {
-				subRounds.push({
-					pairings: roundPairings.pairings.slice(idx, idx + courtsForThisDivision),
-					byes: idx === 0 ? roundPairings.byes : []
-				});
-			}
-		});
+		const courts = Math.max(1, div.courts);
+		const gamesPerRound = Math.floor(teams.length / 2);
+		const splitRound = gamesPerRound > courts && gamesPerRound % courts !== 0;
+		const subRounds: LogicalRound[] = splitRound
+			? generateTeamSchedule({ players: teams, courts }).map((round) => ({
+					pairings: round.matches.map((match) => [match.team1[0], match.team2[0]])
+				}))
+			: generateRoundRobin(teams).flatMap(({ pairings }) =>
+					Array.from({ length: Math.ceil(pairings.length / courts) }, (_, i) => ({
+						pairings: pairings.slice(i * courts, (i + 1) * courts)
+					}))
+				);
 
 		divisionSubRounds.set(div.id, subRounds);
 		maxMergedRounds = Math.max(maxMergedRounds, subRounds.length);
@@ -210,7 +213,6 @@ export function generateDivisionSchedule(config: DivisionScheduleConfig): Round[
 
 	for (let r = 0; r < maxMergedRounds; r++) {
 		const matches: Match[] = [];
-		const byes: Player[] = [];
 
 		let currentCourtOffset = 0;
 
@@ -234,20 +236,16 @@ export function generateDivisionSchedule(config: DivisionScheduleConfig): Round[
 						team2: [pair[1]]
 					});
 				});
-
-				byes.push(...roundPairings.byes);
-			} else {
-				// This division has no more rounds; all its teams are idle
-				byes.push(...divTeams);
 			}
 
 			currentCourtOffset += courtsForThisDivision;
 		}
 
+		const playing = new Set(matches.flatMap((m) => [...m.team1, ...m.team2].map((p) => p.id)));
 		mergedSchedule.push({
 			number: r + 1,
 			matches,
-			byes
+			byes: players.filter((p) => !playing.has(p.id))
 		});
 	}
 

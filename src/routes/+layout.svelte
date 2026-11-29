@@ -1,5 +1,7 @@
 <script lang="ts">
 	import './layout.css';
+	import { browser } from '$app/environment';
+	import { page } from '$app/state';
 	import Header from '$lib/components/Header.svelte';
 	import Footer from '$lib/components/Footer.svelte';
 	import { activeModal } from '$lib/tournament/core/modals';
@@ -7,6 +9,9 @@
 	import { Dialog } from 'bits-ui';
 
 	const { children } = $props();
+	const tvMode = $derived(
+		browser && page.route.id === '/tournament/session' && page.url.searchParams.get('view') === 'tv'
+	);
 	let modalVal = $state('');
 	let open = $state(false);
 	let modal = $state<any>(null);
@@ -36,11 +41,11 @@
 <a class="skip-link" href="#main-content">Skip to content</a>
 
 <div class="flex min-h-dvh flex-col bg-background text-foreground">
-	<Header />
-	<main id="main-content" class="flex-1 pt-[4.5rem]">
+	{#if !tvMode}<Header />{/if}
+	<main id="main-content" class={tvMode ? 'flex-1' : 'flex-1 pt-[4.5rem]'}>
 		{@render children()}
 	</main>
-	<Footer />
+	{#if !tvMode}<Footer />{/if}
 </div>
 
 <Dialog.Root {open} onOpenChange={handleOpenChange}>

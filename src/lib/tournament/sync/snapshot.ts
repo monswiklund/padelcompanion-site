@@ -1,3 +1,4 @@
+import { repairSavedDraw } from '../core/normalization';
 import type { TournamentState } from '../core/state';
 
 export const TOURNAMENT_SNAPSHOT_SCHEMA_VERSION = 2;
@@ -13,6 +14,7 @@ export interface TournamentSnapshotMetadata {
 }
 
 export interface TournamentSnapshot {
+	playerReports?: import('../scoring/playerReports').ScoreReport[];
 	snapshotSchemaVersion: number;
 	exportedAt: string;
 	metadata: TournamentSnapshotMetadata;
@@ -55,8 +57,14 @@ function inferTournamentStatus(
 	return 'completed';
 }
 
-export function sanitizeTournamentStateForSync(state: TournamentState): ServerRelevantState {
-	const cloned = deepClone(state);
+export function sanitizeTournamentStateForSync(
+	state: TournamentState,
+	shared = true
+): ServerRelevantState {
+	// Players are also embedded in matches, byes and setup drafts.
+	const cloned = shared
+		? JSON.parse(JSON.stringify(state, (key, value) => (key === 'skill' ? undefined : value)))
+		: deepClone(state);
 
 	delete (cloned as any).ui;
 	delete (cloned as any).historyData;
@@ -75,19 +83,24 @@ export function extractTournamentSnapshotMetadata(
 	};
 }
 
-export function createTournamentSnapshot(state: TournamentState): TournamentSnapshot {
+export function createTournamentSnapshot(
+	state: TournamentState,
+	options?: { shared: boolean }
+): TournamentSnapshot {
 	return {
 		snapshotSchemaVersion: TOURNAMENT_SNAPSHOT_SCHEMA_VERSION,
 		exportedAt: new Date().toISOString(),
 		metadata: extractTournamentSnapshotMetadata(state),
-		state: sanitizeTournamentStateForSync(state)
+		state: sanitizeTournamentStateForSync(state, options?.shared === true)
 	};
 }
 
 export function restoreTournamentStateFromSnapshot(
 	snapshot: TournamentSnapshot
 ): Partial<TournamentState> {
-	return deepClone(snapshot.state);
+	const state = deepClone(snapshot.state);
+	repairSavedDraw(state);
+	return state;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -104,6 +117,12 @@ function validPlayer(value: unknown): boolean {
 }
 function validRound(value: unknown): boolean {
 	if (!isObject(value) || !Array.isArray(value.matches)) return false;
+	if (
+		value.qualifierChoices != null &&
+		(!Array.isArray(value.qualifierChoices) ||
+			!value.qualifierChoices.every((id) => typeof id === 'string' || typeof id === 'number'))
+	)
+		return false;
 	if (value.byes != null && (!Array.isArray(value.byes) || !value.byes.every(validPlayer)))
 		return false;
 	return value.matches.every(

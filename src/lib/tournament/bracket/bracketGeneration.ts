@@ -4,7 +4,7 @@
  */
 
 export interface BracketTeam {
-	id: string;
+	id: string | number;
 	name: string;
 	side?: 'A' | 'B';
 }
@@ -13,13 +13,13 @@ export interface BracketMatch {
 	id: number;
 	round: number;
 	position: number;
-	team1Id: string | null;
-	team2Id: string | null;
+	team1Id: string | number | null;
+	team2Id: string | number | null;
 	team1Name: string | null;
 	team2Name: string | null;
 	score1: number | null;
 	score2: number | null;
-	winnerId: string | null;
+	winnerId: string | number | null;
 	completed: boolean;
 	nextMatchId: number | null;
 	isBye: boolean;
@@ -107,22 +107,7 @@ export function generateBracket(teams: BracketTeam[]): Bracket {
 		}
 	}
 
-	// Auto-advance byes
-	matches
-		.filter((m) => m.round === 1 && m.isBye)
-		.forEach((m) => {
-			if (m.team1Id && !m.team2Id) {
-				m.winnerId = m.team1Id;
-				m.completed = true;
-				advanceWinner(matches, m, teams);
-			} else if (m.team2Id && !m.team1Id) {
-				m.winnerId = m.team2Id;
-				m.completed = true;
-				advanceWinner(matches, m, teams);
-			}
-		});
-
-	return { teams, matches, numRounds, bracketSize };
+	return resolveBracketByes({ teams, matches, numRounds, bracketSize });
 }
 
 export function updateBracketResult(
@@ -131,12 +116,12 @@ export function updateBracketResult(
 	score1: number | null,
 	score2: number | null
 ): Bracket {
-	const matches = bracket.matches.map((match) => ({ ...match }));
+	const matches = resolveBracketByes(bracket).matches;
 	const match = matches.find((m) => m.id === matchId);
 	if (
 		!match ||
-		!match.team1Id ||
-		!match.team2Id ||
+		match.team1Id == null ||
+		match.team2Id == null ||
 		[score1, score2].some((score) => score != null && (!Number.isInteger(score) || score < 0))
 	)
 		return bracket;
@@ -153,78 +138,87 @@ export function updateBracketResult(
 
 	clearDownstream(matches, match.id);
 
-	if (match.winnerId) {
-		advanceWinner(matches, match, bracket.teams);
-	}
-
-	return { ...bracket, matches };
+	return resolveBracketByes({ ...bracket, matches });
 }
 
-/**
- * Seed teams for bracket based on side assignments.
- * For dual brackets, teams are already filtered by side, so just place them in order.
- */
+/** Keep entrant order while spreading first-round vacancies across both halves. */
 export function seedTeams(teams: BracketTeam[], bracketSize: number): (BracketTeam | null)[] {
-	const seeded = new Array<BracketTeam | null>(bracketSize).fill(null);
-
-	// If all teams have same side or no side, just place them in order
-	const sideA = teams.filter((t) => t.side === 'A');
-	const sideB = teams.filter((t) => t.side === 'B');
-	const noSide = teams.filter((t) => !t.side || (t.side !== 'A' && t.side !== 'B'));
-
-	// If all teams have the same side (typical for dual bracket sub-brackets),
-	// or if there's a mix without opposing sides, just place sequentially
-	if (sideA.length === 0 || sideB.length === 0) {
-		// All teams are on one side or have no side - place sequentially
-		teams.forEach((t, i) => {
-			if (i < bracketSize) seeded[i] = t;
-		});
-		return seeded;
+	if (teams.length === bracketSize) return [...teams];
+	const sideA = teams.filter((team) => team.side === 'A');
+	const sideB = teams.filter((team) => team.side === 'B');
+	let ordered = teams;
+	if (sideA.length && sideB.length) {
+		const unassigned = teams.filter((team) => !team.side);
+		ordered = [
+			...sideA,
+			...unassigned.filter((_, index) => index % 2 === 0),
+			...sideB,
+			...unassigned.filter((_, index) => index % 2 !== 0)
+		];
 	}
-
-	// Standard seeding: separate A and B to opposite halves
-	const topHalf = [...sideA];
-	const bottomHalf = [...sideB];
-
-	noSide.forEach((t, i) => {
-		if (i % 2 === 0) topHalf.push(t);
-		else bottomHalf.push(t);
-	});
-
-	const halfSize = bracketSize / 2;
-	topHalf.forEach((t, i) => {
-		if (i < halfSize) seeded[i] = t;
-	});
-	bottomHalf.forEach((t, i) => {
-		if (i < halfSize) seeded[halfSize + i] = t;
-	});
-
-	return seeded;
+	const slots = new Array<BracketTeam | null>(bracketSize).fill(null);
+	const firstRoundMatches = bracketSize / 2;
+	let spread = [0];
+	for (let width = 1; width < firstRoundMatches; width *= 2) {
+		spread = spread.flatMap((position) => [position, position + width]);
+	}
+	const byePositions = new Set(spread.slice(0, bracketSize - ordered.length));
+	let entrant = 0;
+	for (let index = 0; index < bracketSize && entrant < ordered.length; index++) {
+		if (index % 2 === 1 && byePositions.has(Math.floor(index / 2))) continue;
+		slots[index] = ordered[entrant++];
+	}
+	return slots;
 }
 
 /**
  * Get team by ID from teams array.
  */
-export function getTeamById(teams: BracketTeam[], id: string): BracketTeam | undefined {
+export function getTeamById(teams: BracketTeam[], id: string | number): BracketTeam | undefined {
 	return teams.find((t) => t.id === id);
 }
 
-function advanceWinner(matches: BracketMatch[], match: BracketMatch, teams: BracketTeam[]): void {
-	if (!match.nextMatchId || !match.winnerId) return;
-
-	const nextMatch = matches.find((m) => m.id === match.nextMatchId);
-	if (!nextMatch) return;
-
-	const winner = getTeamById(teams, match.winnerId);
-	if (!winner) return;
-
-	if (nextMatch.prevMatch1Id === match.id) {
-		nextMatch.team1Id = winner.id;
-		nextMatch.team1Name = winner.name;
-	} else {
-		nextMatch.team2Id = winner.id;
-		nextMatch.team2Name = winner.name;
+/**
+ * Resolve empty branches in round order, including brackets saved before bye propagation.
+ * A missing entrant advances only once both source matches have finished.
+ */
+export function resolveBracketByes<T extends { teams: BracketTeam[]; matches: BracketMatch[] }>(
+	bracket: T
+): T {
+	const matches = bracket.matches.map((match) => ({ ...match }));
+	const byId = new Map(matches.map((match) => [match.id, match]));
+	for (const match of [...matches].sort((a, b) => a.round - b.round)) {
+		const source1 = match.prevMatch1Id == null ? undefined : byId.get(match.prevMatch1Id);
+		const source2 = match.prevMatch2Id == null ? undefined : byId.get(match.prevMatch2Id);
+		let sourcesCompleted = true;
+		for (const [source, slot] of [
+			[source1, 1],
+			[source2, 2]
+		] as const) {
+			if (!source) continue;
+			sourcesCompleted &&= source.completed;
+			const winner =
+				source.winnerId != null ? getTeamById(bracket.teams, source.winnerId) : undefined;
+			const id = winner?.id ?? null;
+			if (match[`team${slot}Id`] !== id) {
+				match.score1 = null;
+				match.score2 = null;
+				match.winnerId = null;
+				match.completed = false;
+			}
+			match[`team${slot}Id`] = id;
+			match[`team${slot}Name`] = winner?.name ?? null;
+		}
+		match.isBye = sourcesCompleted && (match.team1Id == null || match.team2Id == null);
+		if (match.isBye) {
+			match.winnerId = match.team1Id ?? match.team2Id;
+			match.completed = true;
+		} else if (match.team1Id == null || match.team2Id == null) {
+			match.winnerId = null;
+			match.completed = false;
+		}
 	}
+	return { ...bracket, matches };
 }
 
 function clearDownstream(matches: BracketMatch[], matchId: number): void {

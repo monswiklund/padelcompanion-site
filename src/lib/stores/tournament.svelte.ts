@@ -7,22 +7,30 @@ import {
 	sortLeaderboard,
 	type LeaderboardPlayer
 } from '$lib/tournament/scoring/playerStats';
+import { scheduleAfterRest } from '$lib/tournament/scoring/manualRest';
 import { validateRoundScores } from '$lib/tournament/scoring/scoreValidation';
-import { generateFinals, generateSemifinals } from '$lib/tournament/scoring/playoffGenerator';
+import {
+	generateNextDivisionPlayoffRound,
+	qualificationTies,
+	validQualifierChoices
+} from '$lib/tournament/scoring/playoffGenerator';
 import {
 	recordCourtResult,
+	queueLatePlayer,
 	advanceRound,
 	clearSide,
 	type WinnersCourtState
 } from '$lib/tournament/winnersCourt/winnersCourtCore';
 import { updateBracketResult as updateGeneratedBracketResult } from '$lib/tournament/bracket/bracketGeneration';
-import { normalizeTournamentState } from '$lib/tournament/core/normalization';
+import { normalizeTournamentState, repairSavedDraw } from '$lib/tournament/core/normalization';
 
 // --- Types ---
 export interface Player {
+	skill?: number;
 	id: string;
 	name: string;
 	lockedCourt?: number | null;
+	rotationCredit?: number;
 	division?: string;
 	divisionId?: string;
 }
@@ -57,6 +65,7 @@ export interface Match {
 }
 
 export interface Round {
+	qualifierChoices?: (string | number)[];
 	number: number;
 	name?: string;
 	completed?: boolean;
@@ -66,6 +75,7 @@ export interface Round {
 }
 
 export interface TournamentState {
+	balanceByLevel: boolean;
 	version: number;
 	players: Player[];
 	format:
@@ -139,7 +149,9 @@ export interface TournamentState {
 		teamsB?: any[];
 	} | null;
 	plannedStartTime?: string;
-	matchDuration?: number;
+	matchDuration?: number | null;
+	bookingMinutes?: number | null;
+	minimumMatches?: number | null;
 	bracketConfig?: {
 		scoreType: string;
 		mode: 'teams' | 'players';
@@ -157,6 +169,7 @@ export interface TournamentState {
 }
 
 const DEFAULT_STATE: TournamentState = {
+	balanceByLevel: false,
 	version: 1,
 	players: [],
 	format: 'americano',
@@ -225,6 +238,7 @@ function buildInitialLeaderboard(players: Player[]): LeaderboardPlayer[] {
 		id: player.id,
 		name: player.name,
 		division: player.division,
+		rotationCredit: player.rotationCredit ?? 0,
 		points: 0,
 		wins: 0,
 		losses: 0,
@@ -415,6 +429,7 @@ class TournamentStore {
 			...payload,
 			tournamentId: payload.tournamentId || createId()
 		};
+		repairSavedDraw(this.state);
 		this.undoStack = [];
 		this.save();
 	}
@@ -433,52 +448,47 @@ class TournamentStore {
 		this.save();
 	}
 
-	addLatePlayer(player: Player) {
+	get canAddLatePlayer() {
+		const { format, completedAt, winnersCourt, schedule } = this.state;
+		if (completedAt || format === 'division' || format === 'bracket') return false;
+		if (format === 'winners-court') return Object.keys(winnersCourt?.sides ?? {}).length === 1;
+		return !!schedule.length && !schedule.at(-1)?.completed;
+	}
+
+	addLatePlayer(player: Player): boolean {
+		if (
+			!this.canAddLatePlayer ||
+			!player.name.trim() ||
+			this.state.players.some(
+				(p) =>
+					p.id === player.id || p.name.trim().toLowerCase() === player.name.trim().toLowerCase()
+			)
+		)
+			return false;
 		this.snapshot();
-		const newPlayer = player;
-		const defaultDivisionId =
-			this.state.format === 'division'
-				? this.state.players[0]?.divisionId ||
-					this.state.players[0]?.division ||
-					(this.state as any).divisions?.[0]?.id ||
-					'A'
-				: undefined;
-		const defaultDivisionName =
-			this.state.format === 'division'
-				? this.state.players[0]?.division ||
-					(this.state as any).divisions?.find?.((div: any) => div.id === defaultDivisionId)?.name ||
-					'A'
-				: undefined;
-
-		const leaderboardEntry = {
-			id: newPlayer.id,
-			name: newPlayer.name,
-			division: defaultDivisionName,
-			divisionId: defaultDivisionId,
-			points: 0,
-			wins: 0,
-			played: 0,
-			pointsLost: 0,
-			byeCount: 0,
-			losses: 0,
-			draws: 0,
-			matchPoints: 0,
-			playedWith: [],
-			playedAgainst: [],
+		if (this.state.format === 'americano' || this.state.format === 'team') {
+			this.state.format = this.state.format === 'team' ? 'teamMexicano' : 'mexicano';
+			this.state.allRounds = null;
+		}
+		if (this.state.format === 'winners-court') {
+			const pool = Object.keys(this.state.winnersCourt.sides)[0];
+			queueLatePlayer(this.state.winnersCourt.sides[pool], { ...player, side: pool });
+		} else {
+			const effectiveCounts = this.state.leaderboard.map(
+				(p) => (p.played ?? 0) + (p.rotationCredit ?? 0)
+			);
+			player = {
+				...player,
+				rotationCredit: effectiveCounts.length ? Math.min(...effectiveCounts) : 0
+			};
+		}
+		this.state.players.push(player);
+		this.state.leaderboard.push({
+			...buildInitialLeaderboard([player])[0],
 			previousRank: this.state.leaderboard.length + 1
-		};
-
-		this.state.players.push(
-			this.state.format === 'division'
-				? {
-						...newPlayer,
-						divisionId: defaultDivisionId,
-						division: defaultDivisionName
-					}
-				: newPlayer
-		);
-		this.state.leaderboard.push(leaderboardEntry);
+		});
 		this.save();
+		return true;
 	}
 
 	removePlayer(playerId: string) {
@@ -608,65 +618,104 @@ class TournamentStore {
 		this.save();
 	}
 
-	completeRound(): { ok: boolean; errors?: string[] } {
+	private scoreRound(currentRound: Round, completedAt: number) {
+		const errors = validateRoundScores(currentRound, this.state);
+		if (errors.length) return { ok: false as const, errors };
+
+		const sorted = sortLeaderboard(this.state.leaderboard, this.state.rankingCriteria);
+		const ranks = new Map(sorted.map((player, index) => [player.id, index + 1]));
+		const previous = this.state.leaderboard.map((p) => ({ ...p, previousRank: ranks.get(p.id) }));
+		const leaderboard = currentRound.name
+			? previous
+			: calculateUpdatedLeaderboard(previous, currentRound.matches, currentRound.byes);
+		const durationSeconds = this.state.roundStartedAt
+			? Math.round((completedAt - this.state.roundStartedAt) / 1000)
+			: 0;
+		return {
+			ok: true as const,
+			leaderboard,
+			round: { ...currentRound, completed: true, durationSeconds }
+		};
+	}
+
+	finishTournament(): string | null {
+		if (this.state.completedAt) return 'This tournament has already finished.';
+		const completedAt = Date.now();
+		const { schedule, format } = this.state;
+		const round = schedule.at(-1);
+		const hasScore = round?.matches.some((m) => m.score1 != null || m.score2 != null);
+		const result =
+			round && !round.completed && hasScore ? this.scoreRound(round, completedAt) : null;
+		if (result && !result.ok)
+			return `Check the scores for round ${round!.number}. ${result.errors[0]}.`;
+		if (
+			!result &&
+			format !== 'bracket' &&
+			format !== 'winners-court' &&
+			!schedule.some((r) => r.completed)
+		)
+			return 'Enter the scores for the first round before finishing the tournament.';
+
 		this.snapshot();
+		if (result) {
+			schedule[schedule.length - 1] = result.round;
+			this.state.leaderboard = result.leaderboard;
+			this.state.currentRound = schedule.length;
+		}
+		this.state.hideLeaderboard = false;
+		this.state.showPositionChanges = false;
+		this.state.completedAt = completedAt;
+		this.state.roundStartedAt = null;
+		this.state.timer = { ...this.state.timer, isRunning: false, status: 'paused' };
+		this.save();
+		return null;
+	}
+
+	completeRound(choices: (string | number)[] = []): {
+		ok: boolean;
+		errors?: string[];
+		ties?: ReturnType<typeof qualificationTies>;
+	} {
 		const currentRoundIdx = this.state.schedule.length - 1;
 		const currentRound = this.state.schedule[currentRoundIdx];
 		if (this.state.completedAt || !currentRound || currentRound.completed)
 			return { ok: false, errors: ['No active round'] };
 
-		const errors = validateRoundScores(currentRound, {
-			scoringMode: this.state.scoringMode,
-			pointsPerMatch: this.state.pointsPerMatch
-		});
-		if (errors.length > 0) {
-			this.undoStack = this.undoStack.slice(0, -1);
-			return { ok: false, errors };
-		}
-
 		const completedAt = Date.now();
-
-		// 1. Snapshot previous ranks
-		const sortedCurrent = sortLeaderboard(this.state.leaderboard, this.state.rankingCriteria);
-		const currentRankMap = new Map();
-		sortedCurrent.forEach((p, idx) => currentRankMap.set(p.id, idx + 1));
-
-		const leaderboardWithPrevRanks = this.state.leaderboard.map((p) => ({
-			...p,
-			previousRank: currentRankMap.get(p.id)
-		}));
-
-		// 2. Recalculate leaderboard (only for non-playoff rounds)
+		const result = this.scoreRound(currentRound, completedAt);
+		if (!result.ok) return result;
+		const newLeaderboard = result.leaderboard;
 		const isPlayoff = !!currentRound.name;
-		const newLeaderboard = isPlayoff
-			? leaderboardWithPrevRanks
-			: calculateUpdatedLeaderboard(
-					leaderboardWithPrevRanks,
-					currentRound.matches,
-					currentRound.byes || []
-				);
-
 		const newSchedule = [...this.state.schedule];
-		const duration = this.state.roundStartedAt
-			? Math.round((completedAt - this.state.roundStartedAt) / 1000)
-			: 0;
-
-		newSchedule[currentRoundIdx] = {
-			...currentRound,
-			completed: true,
-			durationSeconds: duration
-		};
+		newSchedule[currentRoundIdx] = result.round;
 
 		// 3. Generate next round
 		let nextRoundBase: Round | null = null;
 		const nextRoundIndex = newSchedule.length;
+		let revisedRounds: Round[] | null = null;
 
 		if (
 			(this.state.format === 'americano' || this.state.format === 'team') &&
 			this.state.allRounds &&
 			nextRoundIndex < this.state.allRounds.length
 		) {
-			nextRoundBase = { ...this.state.allRounds[nextRoundIndex] };
+			if (this.state.manualByes.length) {
+				revisedRounds = scheduleAfterRest(
+					this.state.allRounds,
+					nextRoundIndex,
+					this.state.players,
+					this.state.courts,
+					this.state.manualByes
+				);
+				if (!revisedRounds)
+					return {
+						ok: false,
+						errors: [
+							'Every remaining match needs a resting player. Change the rest selection to continue.'
+						]
+					};
+			}
+			nextRoundBase = { ...(revisedRounds ?? this.state.allRounds)[nextRoundIndex] };
 		} else if (this.state.format === 'mexicano') {
 			nextRoundBase = generateMexicanoNextRound({
 				leaderboard: newLeaderboard,
@@ -685,25 +734,38 @@ class TournamentStore {
 				courts: this.state.courts,
 				scheduleLength: newSchedule.length,
 				pairingStrategy: this.state.pairingStrategy,
-				maxRepeats: this.state.maxRepeats
+				maxRepeats: this.state.maxRepeats,
+				strictStrategy: this.state.strictStrategy
 			}) as any;
 		} else if (this.state.format === 'division') {
 			if (this.state.allRounds && nextRoundIndex < this.state.allRounds.length) {
 				nextRoundBase = { ...this.state.allRounds[nextRoundIndex] };
-			} else if (!this.state.schedule.some((round) => round.name === 'Semifinal')) {
-				nextRoundBase = generateSemifinals({
+			} else {
+				const playoffState = {
 					...this.state,
 					schedule: newSchedule,
 					leaderboard: newLeaderboard
-				} as any) as any;
-			} else if (
-				currentRound.name === 'Semifinal' &&
-				!this.state.schedule.some((round) => round.name === 'Final')
-			) {
-				nextRoundBase = generateFinals(newSchedule[currentRoundIdx] as any) as any;
+				} as unknown as Parameters<typeof qualificationTies>[0];
+				if (!isPlayoff) {
+					const ties = qualificationTies(playoffState);
+					if (ties.length && !validQualifierChoices(ties, choices))
+						return { ok: false, ties, errors: ['Choose the teams advancing to the semifinals.'] };
+				}
+				nextRoundBase = generateNextDivisionPlayoffRound(
+					playoffState,
+					isPlayoff ? undefined : choices
+				) as Round | null;
 			}
 		}
 
+		if (nextRoundBase && !nextRoundBase.matches.length && this.state.manualByes.length) {
+			return {
+				ok: false,
+				errors: ['Too few players or teams available. Change the rest selection to continue.']
+			};
+		}
+		this.snapshot();
+		if (revisedRounds) this.state.allRounds = revisedRounds;
 		if (nextRoundBase && nextRoundBase.matches.length > 0) {
 			newSchedule.push(nextRoundBase);
 		} else {
@@ -715,6 +777,15 @@ class TournamentStore {
 		this.state.currentRound = nextRoundIndex;
 		this.state.manualByes = [];
 		this.state.roundStartedAt = nextRoundBase ? completedAt : null;
+		if (nextRoundBase && this.state.scoringMode === 'time') {
+			const duration = this.state.pointsPerMatch;
+			this.state.timer = {
+				duration,
+				remainingSeconds: duration * 60,
+				isRunning: false,
+				status: 'idle'
+			};
+		}
 		this.state.ui.selectedMatchId = null;
 		this.save();
 		return { ok: true };

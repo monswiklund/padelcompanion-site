@@ -1,7 +1,12 @@
 import './loadEnv.ts';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { rateLimiter } from './middleware/rateLimiter.ts';
-import { handleCreateSession, handleGetSession, handleUpdateSession } from './routes/tournament.ts';
+import {
+	handleCreateSession,
+	handleGetSession,
+	handleReports,
+	handleUpdateSession
+} from './routes/tournament.ts';
 
 const PORT = process.env.PORT || 8787;
 const BODY_LIMIT = parseInt(process.env.BODY_LIMIT_BYTES || '1048576', 10); // 1MB
@@ -36,6 +41,18 @@ export const requestHandler = async (req: IncomingMessage, res: ServerResponse) 
 				const body = await readJsonBody(req);
 				const result = await handleCreateSession(req, res, body);
 				sendJson(res, result);
+				return;
+			}
+
+			const reports = path.match(/^\/api\/tournament-sessions\/([^/]+)\/reports$/);
+			if (reports && (req.method === 'POST' || req.method === 'GET')) {
+				const result = await handleReports(
+					reports[1],
+					req.method === 'POST' ? await readJsonBody(req) : undefined
+				);
+				res.statusCode = result.status;
+				res.setHeader('Cache-Control', 'no-store');
+				sendJson(res, result.data);
 				return;
 			}
 

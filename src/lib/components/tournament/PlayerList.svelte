@@ -297,9 +297,7 @@
 				</div>
 
 				{#if renderActions}
-					<div
-						class="flex scale-95 items-center gap-1.5 opacity-0 transition-all group-hover/item:scale-100 group-hover/item:opacity-100"
-					>
+					<div class="flex shrink-0 items-center gap-1.5">
 						{@render renderActions(item, idx)}
 					</div>
 				{/if}

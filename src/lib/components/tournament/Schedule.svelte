@@ -12,18 +12,31 @@
 		validateMatchScore,
 		validateRoundScores
 	} from '$lib/tournament/scoring/scoreValidation';
+	import {
+		validQualifierChoices,
+		type qualificationTies
+	} from '$lib/tournament/scoring/playoffGenerator';
 	import { fade } from 'svelte/transition';
+	import { tick } from 'svelte';
 
+	import PadelCourt from './PadelCourt.svelte';
+	let { courtView = false }: { courtView?: boolean } = $props();
 	const teams = [1, 2] as const;
 	const ts = $derived(tournament.state);
 	const schedule = $derived(ts.schedule);
 	const format = $derived(ts.format);
+	const scoreLimit = $derived(ts.scoringMode === 'time' ? undefined : ts.pointsPerMatch);
 	const showRestingPlayers = $derived(format !== 'division');
 	const allRounds = $derived(ts.allRounds);
 	const roundStartedAt = $derived(ts.roundStartedAt);
 
 	let isFullScheduleOpen = $state(false);
 	let selectedRoundIdx = $state(0);
+	let restError = $state('');
+	let qualifierFields = $state<HTMLDivElement>();
+	let ties = $state<ReturnType<typeof qualificationTies>>([]);
+	let qualifierChoices = $state<(string | number)[]>([]);
+	const fixedSchedule = $derived(format === 'americano' || format === 'team');
 
 	// Sync selected round when a new round is generated or active round updates
 	$effect(() => {
@@ -43,6 +56,8 @@
 	);
 
 	function handleScoreChange(rIdx: number, mIdx: number, team: 1 | 2, val: number | null) {
+		ties = [];
+		qualifierChoices = [];
 		const newSchedule = [...schedule];
 		const match = { ...newSchedule[rIdx].matches[mIdx] };
 
@@ -84,15 +99,25 @@
 		if (round?.name === 'Final') {
 			launchConfetti();
 		}
-		const result = tournament.completeRound();
+		const result = tournament.completeRound(qualifierChoices);
 		if (!result.ok) {
+			if (result.ties) {
+				ties = result.ties;
+				qualifierChoices = [];
+				void tick().then(() => qualifierFields?.querySelector('input')?.focus());
+			}
 			showToast(result.errors?.[0] || 'Invalid round', 'error');
 			return;
 		}
+		ties = [];
+		qualifierChoices = [];
+		restError = '';
 		showToast(`Round ${rIdx + 1} Completed!`, 'success');
 	}
 
 	function handleEditRound(rIdx: number, mIdx: number) {
+		ties = [];
+		qualifierChoices = [];
 		tournament.editRound(rIdx, mIdx);
 		showToast(`Round ${rIdx + 1} re-opened. Match ${mIdx + 1} is ready to edit`, 'info');
 	}
@@ -101,6 +126,28 @@
 		const newByes = ts.manualByes.includes(playerId)
 			? ts.manualByes.filter((id) => id !== playerId)
 			: [...ts.manualByes, playerId];
+		restError = '';
+		if (newByes.length > ts.manualByes.length) {
+			const available = ts.players.filter((p) => !newByes.includes(p.id));
+			if (available.length < (format === 'team' || format === 'teamMexicano' ? 2 : 4)) {
+				restError = 'Keep enough participants available for at least one match.';
+				return;
+			}
+			if (
+				fixedSchedule &&
+				!allRounds
+					?.slice(schedule.length)
+					.some((round) =>
+						round.matches.some((match) =>
+							[...match.team1, ...match.team2].every((p) => !newByes.includes(p.id))
+						)
+					)
+			) {
+				restError =
+					'Every remaining fixture needs someone in this selection. Choose fewer participants to rest.';
+				return;
+			}
+		}
 		tournament.updateField('manualByes', newByes);
 	}
 
@@ -161,7 +208,12 @@
 	{#if schedule[selectedRoundIdx]}
 		{@const round = schedule[selectedRoundIdx]}
 		{@const idx = selectedRoundIdx}
-		{@const nextMissing = round.matches.findIndex((match) => !!validateMatchScore(match, ts))}
+		{@const scoring = {
+			scoringMode: ts.scoringMode,
+			pointsPerMatch: ts.pointsPerMatch,
+			requireWinner: round.name === 'Semifinal' || round.name === 'Final'
+		}}
+		{@const nextMissing = round.matches.findIndex((match) => !!validateMatchScore(match, scoring))}
 		{@const ready = nextMissing < 0 && validateRoundScores(round, ts).length === 0}
 		{@const isActiveRound = idx === schedule.length - 1}
 
@@ -277,7 +329,7 @@
 					{@const matchDivision =
 						format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
 					{@const editable = !round.completed && !ts.completedAt}
-					{@const issue = validateMatchScore(match, ts)}
+					{@const issue = validateMatchScore(match, scoring)}
 					<article
 						class="match-sheet"
 						class:selected={isSelectedMatch}
@@ -292,41 +344,53 @@
 								>{editable ? (issue ? 'Awaiting result' : 'Result entered') : 'Final score'}</span
 							>
 						</header>
-						{#each teams as team}
-							{@const side = team === 1 ? match.team1 : match.team2}
+						{#snippet scoreField(team: 1 | 2)}
 							{@const value = team === 1 ? match.score1 : match.score2}
-							<div class="team-line">
-								<span class="team-names">{side.map((player) => player.name).join(' & ')}</span>
-								{#if editable}
-									<input
-										class="control-score"
-										type="text"
-										inputmode="numeric"
-										pattern="[0-9]*"
-										enterkeyhint="done"
-										aria-label={`${round.name || 'Round ' + round.number} match ${mIdx + 1} team ${team} score`}
-										placeholder="–"
-										value={value ?? ''}
-										onfocus={(e) => e.currentTarget.select()}
-										onkeydown={(e) => {
-											if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
-										}}
-										oninput={(e) => {
-											const el = e.currentTarget;
-											const score = parseScoreInput(el.value, ts.pointsPerMatch);
-											if (score === null && el.value.trim()) {
-												el.value = value == null ? '' : String(value);
-												showToast('Scores must be whole numbers', 'error');
-												return;
-											}
-											handleScoreChange(idx, mIdx, team, score);
-										}}
-									/>
-								{:else}
-									<strong class="final-score">{value ?? '–'}</strong>
-								{/if}
-							</div>
-						{/each}
+							{#if editable}
+								<input
+									class="control-score"
+									type="text"
+									inputmode="numeric"
+									pattern="[0-9]*"
+									enterkeyhint="done"
+									aria-label={`${round.name || 'Round ' + round.number} match ${mIdx + 1} team ${team} score`}
+									placeholder={courtView ? '–' : 'Enter'}
+									value={value ?? ''}
+									onfocus={(e) => e.currentTarget.select()}
+									onkeydown={(e) => {
+										if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+									}}
+									oninput={(e) => {
+										const el = e.currentTarget;
+										const score = parseScoreInput(el.value, scoreLimit);
+										if (score === null && el.value.trim()) {
+											el.value = value == null ? '' : String(value);
+											showToast('Scores must be whole numbers', 'error');
+											return;
+										}
+										handleScoreChange(idx, mIdx, team, score);
+									}}
+								/>
+							{:else}
+								<strong class="final-score">{value ?? '–'}</strong>
+							{/if}
+						{/snippet}
+						{#if courtView}
+							<PadelCourt team1={match.team1} team2={match.team2} control={scoreField} />
+						{:else}
+							{#each teams as team}
+								<div class="team-line">
+									<span class="team-names"
+										>{(team === 1 ? match.team1 : match.team2).map((p) => p.name).join(' · ')}</span
+									>
+									{#if editable}
+										<label class="score-entry"><span>Points</span>{@render scoreField(team)}</label>
+									{:else}
+										{@render scoreField(team)}
+									{/if}
+								</div>
+							{/each}
+						{/if}
 						{#if editable && format !== 'division'}
 							<details class="score-choices">
 								<summary>Pick a score</summary>
@@ -335,10 +399,10 @@
 										<legend
 											>{(team === 1 ? match.team1 : match.team2)
 												.map((p) => p.name)
-												.join(' & ')}</legend
+												.join(' · ')}</legend
 										>
 										<div class="choice-grid">
-											{#each Array.from({ length: (ts.pointsPerMatch || 24) + 1 }, (_, i) => i) as points}
+											{#each Array.from({ length: (scoreLimit ?? 24) + 1 }, (_, i) => i) as points}
 												<button
 													type="button"
 													class="control-secondary"
@@ -370,7 +434,7 @@
 			<!-- Rest Rotation (Manual Byes) & Completion Panel (Only for Active Round) -->
 			{#if !round.completed && !ts.completedAt && isActiveRound}
 				<div class="flex flex-col gap-5 border-t border-border pt-5">
-					{#if format !== 'division'}
+					{#if format !== 'division' && (!fixedSchedule || (allRounds && schedule.length < allRounds.length))}
 						<div class="space-y-4">
 							<div class="flex items-center justify-between">
 								<div class="space-y-0.5">
@@ -378,7 +442,9 @@
 										Rest Rotation
 									</h4>
 									<p class="text-xs tracking-normal text-muted-foreground">
-										Choose who rests next round.
+										{fixedSchedule
+											? 'Selected participants rest next round. Their fixtures move to a later round.'
+											: 'Choose who rests next round.'}
 									</p>
 								</div>
 								<span class="text-xs font-semibold tracking-normal text-accent-ink">
@@ -396,6 +462,7 @@
 												? 'border-foreground bg-mint text-foreground shadow-sm'
 												: 'border-border bg-foreground/[0.02] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground'
 										)}
+										aria-pressed={ts.manualByes.includes(p.id)}
 										onclick={() => handleToggleBye(p.id)}
 									>
 										{p.name}
@@ -408,12 +475,36 @@
 									</button>
 								{/each}
 							</div>
+							{#if restError}<p role="alert">{restError}</p>{/if}
 						</div>
 					{/if}
 
+					{#if ties.length}
+						<div
+							bind:this={qualifierFields}
+							class="space-y-4 rounded-xl border border-border p-4"
+							style="order:-2"
+						>
+							<h3 class="font-semibold">Semifinal qualification</h3>
+							{#each ties as tie}
+								<fieldset>
+									<legend
+										>Division {tie.division} · Choose {tie.places} of the {tie.teams.length} tied teams</legend
+									>
+									{#each tie.teams as team}
+										<label class="flex min-h-11 items-center gap-3 break-words">
+											<input type="checkbox" value={team.id} bind:group={qualifierChoices} />
+											{team.name}
+										</label>
+									{/each}
+								</fieldset>
+							{/each}
+						</div>
+					{/if}
 					<!-- Complete Button -->
 					<button
 						id="finish-round"
+						disabled={ties.length > 0 && !validQualifierChoices(ties, qualifierChoices)}
 						style="order:-1"
 						type="button"
 						class="control-button control-primary w-full cursor-pointer rounded-xl border-0 bg-foreground py-4 font-display text-base font-semibold tracking-normal text-background shadow-sm shadow-foreground/5 transition-all duration-200 active:scale-[0.99]"
@@ -429,12 +520,14 @@
 							}
 						}}
 					>
-						{#if round.name === 'Final'}
+						{#if ties.length}
+							Confirm qualifiers and start semifinals
+						{:else if round.name === 'Final'}
 							FINISH TOURNAMENT
 						{:else if nextRoundPreview?.name === 'Semifinal'}
 							GENERATING SEMIS
-						{:else if round.name === 'Semifinal' || nextRoundPreview?.name === 'Final'}
-							GENERATING FINAL
+						{:else if round.name === 'Semifinal'}
+							Finish semifinal round
 						{:else}
 							Finish round {round.number}
 						{/if}
@@ -523,7 +616,33 @@
 		line-height: 1.25;
 		font-weight: 650;
 	}
-	.team-line input,
+	.score-entry {
+		display: grid;
+		flex: none;
+		gap: 0.2rem;
+		font: 600 0.8125rem/1.25 var(--font-sans);
+		color: var(--secondary-foreground);
+	}
+	.score-entry input {
+		width: 5rem;
+		height: 3rem;
+		border: 2px solid #526985;
+		background: #fffefa;
+		color: #142441;
+		caret-color: #142441;
+		text-align: center;
+		font: 700 1.875rem/1 var(--font-display);
+	}
+	.score-entry input::placeholder {
+		color: #495c73;
+		font: 500 1rem/1 var(--font-sans);
+	}
+	.score-entry input:focus {
+		border-color: #153d9c;
+		outline: 3px solid var(--ring);
+		outline-offset: 2px;
+	}
+
 	.final-score {
 		flex: none;
 		width: 3.4rem;

@@ -17,9 +17,9 @@ A skill-based court promotion system where winners move up and losers move down.
 
 **How it works:**
 • Court 1 is the "Winners Court" (highest)
-• Win = move UP one court
-• Lose = move DOWN one court
-• Rankings adjust dynamically
+• Winners take the higher courts among the players selected for the next round
+• When players are waiting, those with fewer matches have priority
+• Split Partners rotates teammates on each court
 
 **✅ Pros:**
 • Competitive and exciting
@@ -70,11 +70,12 @@ export const HELP_MEXICANO = {
 	title: 'Mexicano Format',
 	content: `
 **What is it?**
-Dynamic pairing based on current rankings. Top plays with bottom, 2nd with 2nd-last, etc.
+Dynamic doubles based on the current standings and previous matchups.
 
 **How it works:**
 • After each round, rankings update
-• Next round: #1 partners with #last, #2 with #2nd-last...
+• Players with fewer matches get priority for available places
+• Your pairing pattern determines how players are teamed up
 • Creates balanced teams each round
 • Highest total points wins
 
@@ -132,7 +133,7 @@ Fixed teams with dynamic matchups based on rankings.
 **How it works:**
 • Pre-set teams stay together
 • Matchups based on team rankings
-• #1 team vs #last, etc.
+• Teams with fewer matches get priority for available courts
 • Creates balanced matches
 
 **✅ Pros:**

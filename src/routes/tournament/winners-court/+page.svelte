@@ -2,6 +2,8 @@
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
 	import TournamentIdentity from '$lib/components/tournament/TournamentIdentity.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
+	import { setupStartError } from '$lib/tournament/booking';
+	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
 	import HistorySection from '$lib/components/tournament/HistorySection.svelte';
 	import GlassCard from '$lib/components/ui/GlassCard.svelte';
@@ -18,8 +20,10 @@
 	const tsState = $derived(tournament.state);
 	const isLocked = $derived(tsState.isLocked);
 	const playerCount = $derived(tsState.players.length);
-	const isReadyToGenerate = $derived(playerCount >= 4);
+	const setupError = $derived(setupStartError(tsState));
+	const isReadyToGenerate = $derived(!setupError);
 
+	let setupReady = $state(false);
 	let activeStep = $state<1 | 2 | 3>(1);
 	const twist = $derived(tsState.winnersCourt?.twist ?? true);
 
@@ -85,6 +89,7 @@
 
 	onMount(() => {
 		tournament.initForFormat('winners-court');
+		setupReady = true;
 		window.scrollTo({ top: 0, behavior: 'instant' });
 	});
 </script>
@@ -112,7 +117,12 @@
 				<TournamentActiveView />
 			</div>
 		{:else}
-			<div transition:fade={{ duration: 220 }} class="mx-auto max-w-4xl space-y-4">
+			<div
+				inert={!setupReady}
+				aria-busy={!setupReady}
+				transition:fade={{ duration: 220 }}
+				class="mx-auto max-w-4xl space-y-4"
+			>
 				<div class="mb-7 border-b border-border pb-6">
 					<span class="status-chip mb-4 border-success bg-mint text-success">Tournament setup</span>
 					<h1 class="section-heading">
@@ -210,6 +220,12 @@
 												/>
 											</Switch.Root>
 										</div>
+										<p class="text-xs text-muted-foreground">
+											{twist
+												? 'Players change partners each round.'
+												: 'Partners stay together whenever both are playing.'} When courts are full, players
+											with fewer matches play first.
+										</p>
 									</div>
 
 									<!-- Active Courts (Calculated display) -->
@@ -363,6 +379,12 @@
 
 						<!-- Large Action button at the bottom of the card content -->
 						<div class="mt-4 w-full space-y-3">
+							{#if isReadyToGenerate}<BookingPreview />{:else}<p
+									role="status"
+									class="text-sm font-semibold text-warning-ink"
+								>
+									{setupError}
+								</p>{/if}
 							<Button
 								variant={isReadyToGenerate ? 'shiny' : 'accent'}
 								size="lg"
@@ -373,18 +395,6 @@
 							>
 								Start Winners Court
 							</Button>
-
-							{#if !isReadyToGenerate}
-								<div
-									in:fade
-									class="flex items-center justify-center gap-2 border border-warning/20 bg-warning/5 px-3 py-2"
-								>
-									<Icons name="warning" class="h-3.5 w-3.5 shrink-0 text-warning-ink" />
-									<p class="text-xs font-semibold tracking-normal text-warning-ink">
-										Need at least 4 players to start (current: {playerCount})
-									</p>
-								</div>
-							{/if}
 						</div>
 					</div>
 				</GlassCard>

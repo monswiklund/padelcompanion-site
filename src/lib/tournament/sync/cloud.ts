@@ -1,3 +1,4 @@
+import type { ScoreReport } from '../scoring/playerReports';
 import {
 	createTournamentSnapshot,
 	parseTournamentSnapshot,
@@ -61,12 +62,23 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 			headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) }
 		});
 	} catch {
+		if (path.endsWith('/reports'))
+			throw new Error('Could not confirm the report. Try again when online.');
+		if (!init?.method || init.method === 'GET')
+			throw new Error('Could not connect to the tournament.');
 		throw new Error(
 			'Could not connect. Your tournament is saved on this device. Try again when online.'
 		);
 	}
 
 	if (!response.ok) {
+		if (path.endsWith('/reports')) {
+			const detail = await response.json().catch(() => null);
+			throw new SyncRequestError(
+				response.status,
+				detail?.error || 'Could not confirm the result. Try again.'
+			);
+		}
 		const message =
 			response.status === 404
 				? 'Tournament code not found.'
@@ -85,7 +97,7 @@ export const CloudService = {
 	},
 
 	createSnapshot(state: TournamentState): TournamentSnapshot {
-		return createTournamentSnapshot(state);
+		return createTournamentSnapshot(state, { shared: true });
 	},
 
 	restoreState(snapshot: TournamentSnapshot): Partial<TournamentState> {
@@ -97,7 +109,7 @@ export const CloudService = {
 	},
 
 	async createSession(state: TournamentState): Promise<TournamentSessionSummary> {
-		const snapshot = createTournamentSnapshot(state);
+		const snapshot = createTournamentSnapshot(state, { shared: true });
 		const response = await request<TournamentSessionResponse>('/tournament-sessions', {
 			method: 'POST',
 			body: JSON.stringify({ snapshot })
@@ -116,7 +128,7 @@ export const CloudService = {
 		editToken: string,
 		state: TournamentState
 	): Promise<TournamentSessionSummary> {
-		const snapshot = createTournamentSnapshot(state);
+		const snapshot = createTournamentSnapshot(state, { shared: true });
 		const response = await request<TournamentSessionResponse>(
 			`/tournament-sessions/${encodeURIComponent(sessionId)}/snapshot`,
 			{
@@ -152,10 +164,21 @@ export const CloudService = {
 		}
 	},
 
+	getReports(code: string) {
+		return request<ScoreReport[]>(`/tournament-sessions/${encodeURIComponent(code)}/reports`);
+	},
+
+	reportScore(code: string, report: ScoreReport) {
+		return request(`/tournament-sessions/${encodeURIComponent(code)}/reports`, {
+			method: 'POST',
+			body: JSON.stringify(report)
+		});
+	},
+
 	async getSession(shareCode: string): Promise<TournamentSnapshot> {
 		const response = await request<TournamentSessionResponse>(
 			`/tournament-sessions/${encodeURIComponent(shareCode)}`,
-			undefined
+			{ cache: 'no-store', signal: AbortSignal.timeout(12000) }
 		);
 		return parseTournamentSnapshot(response.snapshot);
 	}
