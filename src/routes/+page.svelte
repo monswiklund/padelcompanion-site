@@ -5,7 +5,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import CourtsidePreview from '$lib/components/landing/CourtsidePreview.svelte';
 	import AppShowcaseVisual from '$lib/components/landing/AppShowcaseVisual.svelte';
-	import BookingMiniPlanner from '$lib/components/landing/BookingMiniPlanner.svelte';
+	import FormatRulesExplorer from '$lib/components/landing/FormatRulesExplorer.svelte';
 	import { getResumableTournament } from '$lib/tournament/navigation';
 	import QrCodeIcon from '@lucide/svelte/icons/qr-code';
 	import ClockIcon from '@lucide/svelte/icons/clock';
@@ -314,7 +314,7 @@
 					</li>
 				</ul>
 			</div>
-			<BookingMiniPlanner />
+			<FormatRulesExplorer />
 		</div>
 	</section>
 

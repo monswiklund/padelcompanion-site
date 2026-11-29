@@ -157,11 +157,21 @@
 		const requested = page.url.searchParams.get('format');
 		const requestedCourts = Number(page.url.searchParams.get('courts'));
 		const requestedBooking = Number(page.url.searchParams.get('booking'));
+		const requestedScoring = page.url.searchParams.get('scoring');
+		const requestedBalance = page.url.searchParams.get('balance');
+		const requestedRepeats = page.url.searchParams.get('repeats');
+		const requestedPairing = page.url.searchParams.get('pairing');
+		const requestedStrict = page.url.searchParams.get('strict');
 		const hasLandingParams =
 			requested !== null ||
 			page.url.searchParams.has('courts') ||
 			page.url.searchParams.has('booking') ||
-			page.url.searchParams.has('players');
+			page.url.searchParams.has('players') ||
+			requestedScoring !== null ||
+			requestedBalance !== null ||
+			requestedRepeats !== null ||
+			requestedPairing !== null ||
+			requestedStrict !== null;
 
 		if (
 			requested === 'americano' ||
@@ -171,21 +181,64 @@
 		) {
 			if (!tournament.state.isLocked) handleConfigChange('format', requested);
 		}
-		if (
-			!tournament.state.isLocked &&
-			Number.isSafeInteger(requestedCourts) &&
-			requestedCourts >= 1 &&
-			requestedCourts <= 16
-		) {
-			handleConfigChange('courts', requestedCourts);
-		}
-		if (
-			!tournament.state.isLocked &&
-			Number.isSafeInteger(requestedBooking) &&
-			requestedBooking >= 30 &&
-			requestedBooking <= 360
-		) {
-			handleConfigChange('bookingMinutes', requestedBooking);
+		if (!tournament.state.isLocked) {
+			if (
+				Number.isSafeInteger(requestedCourts) &&
+				requestedCourts >= 1 &&
+				requestedCourts <= 16
+			) {
+				handleConfigChange('courts', requestedCourts);
+			}
+			if (
+				Number.isSafeInteger(requestedBooking) &&
+				requestedBooking >= 30 &&
+				requestedBooking <= 360
+			) {
+				handleConfigChange('bookingMinutes', requestedBooking);
+			}
+			if (
+				requestedScoring === 'total' ||
+				requestedScoring === 'race' ||
+				requestedScoring === 'time'
+			) {
+				const presets: Record<'total' | 'race' | 'time', number> = {
+					total: 24,
+					race: 14,
+					time: 11
+				};
+				handleConfigChange('scoringMode', requestedScoring);
+				handleConfigChange('pointsPerMatch', presets[requestedScoring]);
+			}
+			if (
+				tournament.state.format === 'americano' &&
+				(requestedBalance === '1' || requestedBalance === '0')
+			) {
+				handleConfigChange('balanceByLevel', requestedBalance === '1');
+			}
+			if (tournament.state.format === 'mexicano' || tournament.state.format === 'teamMexicano') {
+				const parsedRepeats = Number(requestedRepeats);
+				if (
+					requestedRepeats !== null &&
+					Number.isSafeInteger(parsedRepeats) &&
+					[0, 1, 2, 3, 99].includes(parsedRepeats)
+				) {
+					handleConfigChange('maxRepeats', parsedRepeats);
+				}
+				if (
+					requestedPairing === 'optimal' ||
+					requestedPairing === 'oneTwo' ||
+					requestedPairing === 'oneThree' ||
+					requestedPairing === 'oneFour'
+				) {
+					handleConfigChange('pairingStrategy', requestedPairing);
+				}
+				if (
+					tournament.state.pairingStrategy !== 'optimal' &&
+					(requestedStrict === '1' || requestedStrict === '0')
+				) {
+					handleConfigChange('strictStrategy', requestedStrict === '1');
+				}
+			}
 		}
 		if (hasLandingParams) {
 			const url = new URL(page.url);
@@ -193,6 +246,11 @@
 			url.searchParams.delete('courts');
 			url.searchParams.delete('booking');
 			url.searchParams.delete('players');
+			url.searchParams.delete('scoring');
+			url.searchParams.delete('balance');
+			url.searchParams.delete('repeats');
+			url.searchParams.delete('pairing');
+			url.searchParams.delete('strict');
 			window.history.replaceState(window.history.state, '', url);
 		}
 		if (!tournament.state.tournamentName || isAutoSetupName(tournament.state.tournamentName)) {

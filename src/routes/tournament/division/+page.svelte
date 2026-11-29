@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
 	import HistorySection from '$lib/components/tournament/HistorySection.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
@@ -185,6 +186,38 @@
 		// Safeguard to ensure at least one division exists
 		if ((tournament.state.divisions || []).length === 0) {
 			handleAddDivision();
+		}
+		const requestedScoring = page.url.searchParams.get('scoring');
+		const requestedTiebreaker = page.url.searchParams.get('tiebreaker');
+		const hasLandingParams = requestedScoring !== null || requestedTiebreaker !== null;
+
+		if (!tournament.state.isLocked) {
+			if (
+				requestedScoring === 'total' ||
+				requestedScoring === 'race' ||
+				requestedScoring === 'time'
+			) {
+				const presets: Record<'total' | 'race' | 'time', number> = {
+					total: 24,
+					race: 14,
+					time: 11
+				};
+				tournament.updateField('scoringMode', requestedScoring);
+				tournament.updateField('pointsPerMatch', presets[requestedScoring]);
+			}
+			if (
+				requestedTiebreaker === 'difference' ||
+				requestedTiebreaker === 'most_won' ||
+				requestedTiebreaker === 'shared'
+			) {
+				tournament.updateField('tiebreaker', requestedTiebreaker);
+			}
+		}
+		if (hasLandingParams) {
+			const url = new URL(page.url);
+			url.searchParams.delete('scoring');
+			url.searchParams.delete('tiebreaker');
+			window.history.replaceState(window.history.state, '', url);
 		}
 		setupReady = true;
 		window.scrollTo({ top: 0, behavior: 'instant' });

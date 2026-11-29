@@ -49,6 +49,11 @@
 			? normalizedPath.startsWith('/tournament/') && normalizedPath !== '/tournament/history'
 			: normalizedPath === normalizedHref;
 	}
+
+	const isInTournamentApp = $derived.by(() => {
+		const normalizedPath = String($page.url.pathname).replace(/\/+$/, '');
+		return normalizedPath.startsWith('/tournament/') && normalizedPath !== '/tournament/history';
+	});
 </script>
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && closeNav()} />
@@ -80,13 +85,15 @@
 				aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}
 				><Icons name={theme === 'dark' ? 'moon' : 'sun'} size={18} /></button
 			>
-			<a
-				href={tournamentLink}
-				class="hidden min-h-11 items-center rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground lg:flex"
-				>Open tournament <span aria-hidden="true" class="ml-3"
-					><Icons name="arrow-up-right" size={16} /></span
-				></a
-			>
+			{#if !isInTournamentApp}
+				<a
+					href={tournamentLink}
+					class="hidden min-h-11 items-center rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground lg:flex"
+					>Open tournament <span aria-hidden="true" class="ml-3"
+						><Icons name="arrow-up-right" size={16} /></span
+					></a
+				>
+			{/if}
 			<button
 				type="button"
 				class="min-h-11 px-2 text-sm font-semibold md:hidden"

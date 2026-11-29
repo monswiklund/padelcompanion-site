@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
 	import HelpButton from '$lib/components/tournament/HelpButton.svelte';
@@ -118,6 +119,18 @@
 
 	onMount(() => {
 		tournament.initForFormat('winners-court');
+		const twistParam = page.url.searchParams.get('twist');
+		if (!tournament.state.isLocked && (twistParam === '0' || twistParam === '1')) {
+			tournament.updateField('winnersCourt', {
+				sides: tournament.state.winnersCourt?.sides ?? {},
+				twist: twistParam === '1'
+			});
+		}
+		if (page.url.searchParams.has('twist')) {
+			const url = new URL(page.url);
+			url.searchParams.delete('twist');
+			window.history.replaceState(window.history.state, '', url);
+		}
 		setupReady = true;
 		window.scrollTo({ top: 0, behavior: 'instant' });
 	});
