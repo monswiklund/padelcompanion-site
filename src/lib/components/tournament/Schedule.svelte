@@ -22,8 +22,15 @@
 	import { tick, type Snippet } from 'svelte';
 
 	import PadelCourt from './PadelCourt.svelte';
-	const { courtView = false, matchControls }: { courtView?: boolean; matchControls: Snippet } =
-		$props();
+	const {
+		courtView = false,
+		matchControls,
+		reportedMatches = {}
+	}: {
+		courtView?: boolean;
+		matchControls: Snippet;
+		reportedMatches?: Record<string, string>;
+	} = $props();
 	const teams = [1, 2] as const;
 	const ts = $derived(tournament.state);
 	const schedule = $derived(ts.schedule);
@@ -458,21 +465,30 @@
 			{/if}
 
 			{#if !round.completed && !ts.completedAt}
-				<div class="round-progress" aria-live="polite">
-					{#if nextMissing >= 0}
-						{@const next = round.matches[nextMissing]}
-						<span>Next result</span><a href={'#score-' + idx + '-' + nextMissing}
-							><span
-								>{getCourtName(
-									next.court,
-									format === 'division' ? next.team1[0]?.division : null
-								)}</span
-							> <span aria-hidden="true">↓</span></a
-						>
-					{:else if ready}<span>All results entered</span><a href="#finish-round"
-							>Finish this round <span aria-hidden="true">↓</span></a
-						>
-					{:else}<span>Review this round before finishing.</span>{/if}
+				{@const scoredCount = round.matches.filter((m) => !validateMatchScore(m, scoring)).length}
+				{@const totalMatches = round.matches.length}
+				{@const progressRatio = totalMatches > 0 ? scoredCount / totalMatches : 0}
+				<div class="round-progress" class:all-ready={ready} aria-live="polite">
+					<div class="round-progress-lead">
+						<span class="round-progress-count">{scoredCount}/{totalMatches}</span>
+						{#if nextMissing >= 0}
+							{@const next = round.matches[nextMissing]}
+							<span>Next result</span><a href={'#score-' + idx + '-' + nextMissing}
+								><span
+									>{getCourtName(
+										next.court,
+										format === 'division' ? next.team1[0]?.division : null
+									)}</span
+								> <span aria-hidden="true">↓</span></a
+							>
+						{:else if ready}<span>All results entered</span><a href="#finish-round"
+								>Finish this round <span aria-hidden="true">↓</span></a
+							>
+						{:else}<span>Review this round before finishing.</span>{/if}
+					</div>
+					<div class="round-progress-track" aria-hidden="true">
+						<div style:transform={`scaleX(${progressRatio})`}></div>
+					</div>
 				</div>
 			{/if}
 			<!-- Active Matches Display (Television Scoreboard Grid) -->
@@ -486,11 +502,22 @@
 						Boolean(round.completed) && supportsInPlaceEdit && editingMatchKey === matchKey}
 					{@const editable = (!round.completed || isInPlaceEditing) && !ts.completedAt}
 					{@const issue = validateMatchScore(match, scoring)}
+					{@const isReportedLive = Boolean(reportedMatches[matchKey])}
+					{@const matchWinner =
+						!issue && match.score1 != null && match.score2 != null
+							? match.score1 > match.score2
+								? 1
+								: match.score2 > match.score1
+									? 2
+									: null
+							: null}
 					{@const errorId =
 						invalidMatch === `score-${idx}-${mIdx}` && issue ? `error-${idx}-${mIdx}` : undefined}
 					<article
 						class="match-sheet"
 						class:selected={isSelectedMatch}
+						class:scored={editable && !issue}
+						class:reported={isReportedLive}
 						id={'score-' + idx + '-' + mIdx}
 					>
 						<header>
@@ -498,9 +525,16 @@
 								{getCourtName(match.court, matchDivision)}{#if matchDivision}
 									· Division {matchDivision}{/if}
 							</h4>
-							<span class:pending={editable && !!issue}
-								>{editable ? (issue ? 'Awaiting result' : 'Result entered') : 'Final score'}</span
-							>
+							<div class="sheet-badges">
+								{#if isReportedLive}
+									<span class="reported-live">Reported live</span>
+								{/if}
+								<span
+									class:pending={editable && !!issue}
+									class:entered={editable && !issue}
+									>{editable ? (issue ? 'Awaiting result' : 'Result entered') : 'Final score'}</span
+								>
+							</div>
 						</header>
 						{#snippet scoreField(team: 1 | 2)}
 							{@const value = team === 1 ? match.score1 : match.score2}
@@ -542,7 +576,12 @@
 							{/if}
 						{/snippet}
 						{#if courtView}
-							<PadelCourt team1={match.team1} team2={match.team2} control={scoreField} />
+							<PadelCourt
+								team1={match.team1}
+								team2={match.team2}
+								winner={matchWinner}
+								control={scoreField}
+							/>
 						{:else}
 							{#each teams as team (team)}
 								<div class="team-line">
@@ -688,7 +727,12 @@
 							(ties.length > 0 && !validQualifierChoices(ties, qualifierChoices))}
 						style="order:-1"
 						type="button"
-						class="control-button control-primary w-full cursor-pointer rounded-xl border-0 bg-foreground py-4 font-display text-base font-semibold tracking-normal text-background shadow-sm shadow-foreground/5 transition-all duration-200 active:scale-[0.99]"
+						class={cn(
+							'control-button control-primary w-full cursor-pointer rounded-xl border-0 py-4 font-display text-base font-semibold tracking-normal shadow-sm shadow-foreground/5 transition-all duration-200 active:scale-[0.99]',
+							ready && !advancing
+								? 'ready-to-finish bg-primary text-primary-foreground'
+								: 'bg-foreground text-background'
+						)}
 						onclick={(event) => {
 							if (event.detail < 2) void handleCompleteRound(idx);
 						}}
@@ -742,6 +786,16 @@
 		background: var(--card);
 		border: 1px solid var(--border);
 		border-radius: 0.45rem;
+		transition:
+			border-color 180ms ease,
+			box-shadow 200ms ease;
+	}
+	.match-sheet.scored {
+		border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+	}
+	.match-sheet.reported {
+		border-color: var(--success);
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 25%, transparent);
 	}
 	.match-sheet.selected,
 	.match-sheet:target {
@@ -749,7 +803,6 @@
 		outline-offset: 2px;
 	}
 	.match-sheet header,
-	.round-progress,
 	.team-line {
 		display: flex;
 		justify-content: space-between;
@@ -759,6 +812,12 @@
 	.match-sheet header {
 		padding: 0.75rem 0;
 		border-bottom: 1px solid var(--border);
+		flex-wrap: wrap;
+	}
+	.sheet-badges {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
 		flex-wrap: wrap;
 	}
 	.match-sheet h4,
@@ -784,6 +843,20 @@
 		color: var(--ball-ink);
 		background: var(--ball);
 		padding: 0.2rem 0.45rem;
+		border-radius: 0.2rem;
+	}
+	.match-sheet .entered {
+		color: var(--success-foreground);
+		background: var(--success);
+		padding: 0.2rem 0.45rem;
+		border-radius: 0.2rem;
+	}
+	.match-sheet .reported-live {
+		color: var(--success);
+		border: 1px solid color-mix(in srgb, var(--success) 45%, transparent);
+		padding: 0.16rem 0.4rem;
+		border-radius: 999px;
+		font-size: 0.7rem;
 	}
 	.team-line {
 		flex-wrap: wrap;
@@ -871,20 +944,65 @@
 		min-height: 44px;
 	}
 	.round-progress {
-		padding: 0 0.85rem;
+		position: relative;
+		overflow: hidden;
+		padding: 0 0.85rem 3px;
 		border-left: 3px solid var(--primary);
 		background: var(--mint);
+	}
+	.round-progress.all-ready {
+		border-left-color: var(--success);
+	}
+	.round-progress-lead {
+		display: flex;
+		width: 100%;
+		align-items: center;
 		flex-wrap: wrap;
 		gap: 0.1rem 0.75rem;
+	}
+	.round-progress-count {
+		padding: 0.15rem 0.45rem;
+		border-radius: 999px;
+		background: var(--card);
+		border: 1px solid var(--border);
+		color: var(--foreground);
+		font-size: 0.72rem;
+		font-variant-numeric: tabular-nums;
 	}
 	.round-progress a {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
 		min-height: 44px;
+		margin-inline-start: auto;
 		color: var(--accent-ink);
 		text-decoration: underline;
 		text-underline-offset: 0.2em;
+	}
+	.round-progress-track {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 3px;
+		background: color-mix(in srgb, var(--foreground) 10%, transparent);
+	}
+	.round-progress-track > div {
+		width: 100%;
+		height: 100%;
+		transform-origin: left;
+		background: var(--primary);
+		transition:
+			transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+			background-color 200ms ease;
+	}
+	.round-progress.all-ready .round-progress-track > div {
+		background: var(--success);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		:global(#finish-round.ready-to-finish:hover:not(:disabled)) {
+			transform: translateY(-1px);
+		}
 	}
 
 	.match-grid {

@@ -5,6 +5,8 @@
 	import { cn, showToast } from '$lib/shared/utils';
 	import Icons from '../Icons.svelte';
 	import { fade, slide, scale } from 'svelte/transition';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
 	import { showConfirmModal } from '$lib/tournament/core/modals';
 	import Button from '../ui/Button.svelte';
 
@@ -58,7 +60,10 @@
 	let isImportOpen = $state(false);
 	let importValue = $state('');
 
+	let prefersReducedMotion = $state(false);
+
 	onMount(() => {
+		prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 		viewMode = (StorageService.getItem('player_list_view', defaultView) as ViewMode) || defaultView;
 	});
 
@@ -252,7 +257,8 @@
 	>
 		{#each displayItems as item, idx (item.id || idx)}
 			<li
-				transition:slide={{ duration: 300 }}
+				animate:flip={{ duration: prefersReducedMotion ? 0 : 220, easing: cubicOut }}
+				transition:slide={{ duration: prefersReducedMotion ? 0 : 220 }}
 				class={cn(
 					'group/item relative flex items-center gap-2 overflow-hidden transition-all duration-300',
 					viewMode === 'grid'

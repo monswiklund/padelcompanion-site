@@ -205,12 +205,20 @@
 
 	const isCompleted = $derived(timer.status === 'completed');
 	const isLow = $derived(isTimed && roundSeconds <= 60);
+	const isCritical = $derived(isTimed && (isCompleted || (roundSeconds > 0 && roundSeconds <= 10)));
+	const totalDurationSeconds = $derived(
+		Math.max(1, (timer.duration || tournament.state.pointsPerMatch || 12) * 60)
+	);
+	const remainingRatio = $derived(
+		isTimed ? Math.max(0, Math.min(1, roundSeconds / totalDurationSeconds)) : 0
+	);
 </script>
 
-<div class="round-clock">
+<div class="round-clock" class:timed={isTimed}>
 	<button
 		type="button"
 		class="clock-toggle"
+		class:running={timer.isRunning && !isCompleted}
 		onclick={toggleStart}
 		title={timer.isRunning ? 'Pause round clock' : 'Start round clock'}
 		aria-label={timer.isRunning ? 'Pause round clock' : 'Start round clock'}
@@ -220,7 +228,8 @@
 	<button
 		type="button"
 		class="clock-value"
-		class:low={isLow}
+		class:low={isLow && !isCritical}
+		class:critical={isCritical}
 		onclick={resetRound}
 		title="Reset round clock"
 		aria-label="Reset round clock"
@@ -240,12 +249,26 @@
 	<div class="session-clock clock-value">
 		<span>Session</span><strong>{formatTime(totalSeconds)}</strong>
 	</div>
+	{#if isTimed}
+		<div
+			class="clock-progress"
+			class:low={isLow && !isCritical}
+			class:critical={isCritical}
+			aria-hidden="true"
+		>
+			<div style:transform={`scaleX(${remainingRatio})`}></div>
+		</div>
+	{/if}
 </div>
 
 <style>
 	.round-clock {
+		position: relative;
 		display: flex;
 		align-items: center;
+	}
+	.round-clock.timed {
+		padding-bottom: 0.35rem;
 	}
 	.clock-toggle {
 		display: grid;
@@ -255,6 +278,21 @@
 		color: var(--accent-ink);
 		border-radius: var(--control-radius);
 		background: var(--mint);
+		transition: background-color 150ms ease;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.clock-toggle.running {
+			animation: clock-breathe 2.2s ease-in-out infinite;
+		}
+	}
+	@keyframes clock-breathe {
+		0%,
+		100% {
+			opacity: 1;
+		}
+		50% {
+			opacity: 0.72;
+		}
 	}
 	.clock-value {
 		display: grid;
@@ -273,6 +311,34 @@
 	}
 	.clock-value.low strong {
 		color: var(--warning-ink);
+	}
+	.clock-value.critical strong {
+		color: var(--destructive);
+	}
+	.clock-progress {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 3px;
+		border-radius: 999px;
+		background: var(--border);
+		overflow: hidden;
+	}
+	.clock-progress > div {
+		width: 100%;
+		height: 100%;
+		transform-origin: left;
+		background: var(--primary);
+		transition:
+			transform 300ms linear,
+			background-color 200ms ease;
+	}
+	.clock-progress.low > div {
+		background: var(--warning-ink);
+	}
+	.clock-progress.critical > div {
+		background: var(--destructive);
 	}
 	.round-clock button:hover {
 		background: var(--muted);

@@ -66,8 +66,22 @@
 	const MAX_AUTO_SYNC_RETRIES = 2;
 	let appliedReportCount = $state(0);
 	let lastAppliedReportLabel = $state('');
+	let recentlyReportedMatches = $state<Record<string, string>>({});
 	let cloudLink = $state<TournamentCloudLink | null>(null);
 	let historyPlayer = $state<{ id: string; name: string } | null>(null);
+
+	const podiumWinners = $derived.by(() => {
+		if (
+			!ts.completedAt ||
+			format === 'bracket' ||
+			format === 'winners-court' ||
+			format === 'division' ||
+			ts.leaderboard.length < 2
+		) {
+			return [];
+		}
+		return rankedStandings(ts).slice(0, 3);
+	});
 
 	let mounted = false;
 	let recovery: Promise<void> | undefined;
@@ -231,6 +245,7 @@
 		let active = true;
 		let timer: number;
 		const applied = new Set<string>();
+		const highlightTimers = new Map<string, number>();
 		async function poll(code: string) {
 			try {
 				const reports = await CloudService.getReports(code);
@@ -257,6 +272,21 @@
 								score1: report.score1,
 								score2: report.score2
 							});
+							const matchKey = `round-${roundIdx}-match-${match.index}`;
+							recentlyReportedMatches = {
+								...recentlyReportedMatches,
+								[matchKey]: 'Reported live'
+							};
+							const prevTimer = highlightTimers.get(matchKey);
+							if (prevTimer) window.clearTimeout(prevTimer);
+							highlightTimers.set(
+								matchKey,
+								window.setTimeout(() => {
+									const { [matchKey]: _, ...rest } = recentlyReportedMatches;
+									recentlyReportedMatches = rest;
+									highlightTimers.delete(matchKey);
+								}, 2400)
+							);
 						}
 					}
 					applied.add(report.key);
@@ -282,6 +312,8 @@
 		return () => {
 			active = false;
 			window.clearTimeout(timer);
+			for (const handle of highlightTimers.values()) window.clearTimeout(handle);
+			highlightTimers.clear();
 		};
 	});
 
@@ -679,7 +711,10 @@
 
 	<header class="event-head">
 		<div class="event-line">
-			<span class:live={!ts.completedAt}>{ts.completedAt ? 'Tournament completed' : 'Live'}</span
+			<span class:live={!ts.completedAt}
+				>{#if !ts.completedAt}<i class="live-dot" aria-hidden="true"></i>{/if}{ts.completedAt
+					? 'Tournament completed'
+					: 'Live'}</span
 			><span
 				><span>{formatLabel}</span>{#if format !== 'bracket'} · {courts}
 					{courts === 1 ? 'court' : 'courts'}{/if}{#if format !== 'winners-court' && format !== 'bracket'} · {scoringLabel}{/if}</span
@@ -698,6 +733,26 @@
 			<a href="#tournament-tools">Sharing &amp; settings</a>
 		</nav>
 	</header>
+	{#if ts.completedAt && podiumWinners.length > 0}
+		<section class="final-podium" aria-label="Final podium">
+			{#each podiumWinners as winner, pIdx (winner.id)}
+				{@const place = winner.currentRank ?? pIdx + 1}
+				<article
+					class="podium-step"
+					class:first={pIdx === 0}
+					class:second={pIdx === 1}
+					class:third={pIdx === 2}
+				>
+					<div class="podium-rank">
+						{#if pIdx === 0}<Icons name="trophy" size={16} />{/if}
+						<span>#{place}</span>
+					</div>
+					<strong class="podium-name">{winner.name}</strong>
+					<span class="podium-meta">{winner.points} pts · {winner.wins} wins</span>
+				</article>
+			{/each}
+		</section>
+	{/if}
 	<!-- Main View Area -->
 	<div
 		id="current-matches"
@@ -731,8 +786,8 @@
 				<!-- Main Stage (Left Column) -->
 				<div class="w-full min-w-0 space-y-12">
 					<!-- Schedule Section -->
-					<div class="relative w-full" in:fade={{ duration: 800 }}>
-						<Schedule {courtView} {matchControls} />
+					<div class="relative w-full" in:fade={{ duration: 240 }}>
+						<Schedule {courtView} {matchControls} reportedMatches={recentlyReportedMatches} />
 					</div>
 
 					<!-- Playoff Standings (Horizontal bar if active) -->
@@ -1182,10 +1237,115 @@
 		color: var(--muted-foreground);
 	}
 	.event-line .live {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
 		background: var(--ball);
 		color: var(--ball-ink);
 		padding: 0.15rem 0.5rem;
 		border-radius: 0.15rem;
+	}
+	.live-dot {
+		width: 0.42rem;
+		height: 0.42rem;
+		border-radius: 50%;
+		background: currentColor;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.live-dot {
+			animation: active-live-pulse 2.2s ease-in-out infinite;
+		}
+	}
+	@keyframes active-live-pulse {
+		0%,
+		100% {
+			opacity: 1;
+		}
+		50% {
+			opacity: 0.4;
+		}
+	}
+	.final-podium {
+		display: grid;
+		gap: 0.75rem;
+		margin-bottom: 1.5rem;
+		grid-template-columns: 1fr;
+	}
+	@media (min-width: 640px) {
+		.final-podium {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			align-items: end;
+		}
+	}
+	.podium-step {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		padding: 1rem 1.1rem;
+		border-radius: 0.75rem;
+		border: 1px solid var(--border);
+		background: var(--card);
+	}
+	.podium-step.first {
+		border-color: var(--primary);
+		background: var(--mint);
+	}
+	@media (min-width: 640px) {
+		.podium-step.second {
+			order: 1;
+		}
+		.podium-step.first {
+			order: 2;
+			padding-block: 1.25rem;
+		}
+		.podium-step.third {
+			order: 3;
+		}
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.podium-step {
+			animation: podium-rise 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+		}
+		.podium-step.third {
+			animation-delay: 0ms;
+		}
+		.podium-step.second {
+			animation-delay: 100ms;
+		}
+		.podium-step.first {
+			animation-delay: 200ms;
+		}
+	}
+	@keyframes podium-rise {
+		from {
+			opacity: 0;
+			transform: translateY(10px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+	.podium-rank {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		font-family: var(--font-display);
+		font-size: 1rem;
+		font-weight: 700;
+		color: var(--accent-ink);
+	}
+	.podium-name {
+		font-size: 1.1rem;
+		font-weight: 700;
+		color: var(--foreground);
+		overflow-wrap: anywhere;
+	}
+	.podium-meta {
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--muted-foreground);
+		font-variant-numeric: tabular-nums;
 	}
 	.event-head nav {
 		gap: 1.1rem;

@@ -5,11 +5,13 @@
 		team1,
 		team2,
 		followedId,
+		winner = null,
 		control
 	}: {
 		team1: Entrant[];
 		team2: Entrant[];
 		followedId?: string;
+		winner?: 1 | 2 | null;
 		control: Snippet<[1 | 2]>;
 	} = $props();
 </script>
@@ -33,7 +35,7 @@
 					class:second={i > 0}>{player.name}</span
 				>
 			{/each}
-			<div class="score">{@render control(n === 1 ? 1 : 2)}</div>
+			<div class="score" class:winning-score={winner === n}>{@render control(n === 1 ? 1 : 2)}</div>
 		</div>
 	{/each}
 </div>
@@ -89,6 +91,10 @@
 	.score {
 		max-width: 100%;
 		order: 1;
+	}
+	.score.winning-score :global(input:not([type='radio'])),
+	.score.winning-score :global(strong) {
+		box-shadow: 0 0 0 2px var(--ball);
 	}
 	.score :global(input:not([type='radio'])),
 	.score :global(strong),

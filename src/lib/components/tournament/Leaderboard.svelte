@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Icons from '$lib/components/Icons.svelte';
 	import PlayerMatchHistory from './PlayerMatchHistory.svelte';
+	import { flip } from 'svelte/animate';
+	import { cubicOut } from 'svelte/easing';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import {
 		rankedStandings,
@@ -45,6 +47,7 @@
 	let searchQuery = $state('');
 	let isExpanded = $state(false);
 	let isSmallScreen = $state(false);
+	let prefersReducedMotion = $state(false);
 
 	// Match History Modal State
 	let historyPlayer = $state<{ id: string; name: string } | null>(null);
@@ -55,6 +58,7 @@
 		isSmallScreen = window.innerWidth < 800;
 	}
 	onMount(() => {
+		prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 		handleResize();
 		window.addEventListener('resize', handleResize);
 	});
@@ -353,7 +357,8 @@
 										{@const diff = (player.points ?? 0) - (player.pointsLost ?? 0)}
 										{@const rank = hideLeaderboard ? idx + 1 : player.currentRank}
 										<tr
-											class="group/row border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.05]"
+											animate:flip={{ duration: prefersReducedMotion ? 0 : 280, easing: cubicOut }}
+											class="group/row border-b border-border transition-colors last:border-b-0 hover:bg-foreground/[0.05]"
 										>
 											<td class="px-2 py-3 text-center">
 												<span
@@ -457,8 +462,9 @@
 									{@const rankClass = getRankClass(rank)}
 
 									<tr
+										animate:flip={{ duration: prefersReducedMotion ? 0 : 280, easing: cubicOut }}
 										class={cn(
-											'group/row relative overflow-hidden border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.06]',
+											'group/row relative overflow-hidden border-b border-border transition-colors last:border-b-0 hover:bg-foreground/[0.06]',
 											rankClass
 										)}
 									>

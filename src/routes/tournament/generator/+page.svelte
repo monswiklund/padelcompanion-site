@@ -155,6 +155,14 @@
 		}
 		tournament.initForFormat(activeFormat);
 		const requested = page.url.searchParams.get('format');
+		const requestedCourts = Number(page.url.searchParams.get('courts'));
+		const requestedBooking = Number(page.url.searchParams.get('booking'));
+		const hasLandingParams =
+			requested !== null ||
+			page.url.searchParams.has('courts') ||
+			page.url.searchParams.has('booking') ||
+			page.url.searchParams.has('players');
+
 		if (
 			requested === 'americano' ||
 			requested === 'mexicano' ||
@@ -162,8 +170,29 @@
 			requested === 'teamMexicano'
 		) {
 			if (!tournament.state.isLocked) handleConfigChange('format', requested);
+		}
+		if (
+			!tournament.state.isLocked &&
+			Number.isSafeInteger(requestedCourts) &&
+			requestedCourts >= 1 &&
+			requestedCourts <= 16
+		) {
+			handleConfigChange('courts', requestedCourts);
+		}
+		if (
+			!tournament.state.isLocked &&
+			Number.isSafeInteger(requestedBooking) &&
+			requestedBooking >= 30 &&
+			requestedBooking <= 360
+		) {
+			handleConfigChange('bookingMinutes', requestedBooking);
+		}
+		if (hasLandingParams) {
 			const url = new URL(page.url);
 			url.searchParams.delete('format');
+			url.searchParams.delete('courts');
+			url.searchParams.delete('booking');
+			url.searchParams.delete('players');
 			window.history.replaceState(window.history.state, '', url);
 		}
 		if (!tournament.state.tournamentName || isAutoSetupName(tournament.state.tournamentName)) {
@@ -222,19 +251,32 @@
 							<span class="data-label block text-muted-foreground"
 								>{isTeam ? 'Teams' : 'Players'}</span
 							>
-							<strong class="data-value mt-1 block text-xl">{playerCount}</strong>
+							{#key playerCount}
+								<strong class="data-value setup-count-pop mt-1 block text-xl">{playerCount}</strong>
+							{/key}
 						</div>
 						<div class="border-r border-border p-3 sm:min-w-24">
 							<span class="data-label block text-muted-foreground">Courts</span>
-							<strong class="data-value mt-1 block text-xl">{tsState.courts}</strong>
+							{#key tsState.courts}
+								<strong class="data-value setup-count-pop mt-1 block text-xl"
+									>{tsState.courts}</strong
+								>
+							{/key}
 						</div>
-						<div class="p-3 sm:min-w-24">
+						<div
+							class="p-3 transition-colors duration-200 sm:min-w-24 {isReadyToGenerate
+								? 'bg-mint/70'
+								: ''}"
+						>
 							<span class="data-label block text-muted-foreground">Status</span>
 							<strong
-								class="data-value mt-1 block text-sm {isReadyToGenerate
+								class="data-value mt-1 inline-flex items-center gap-1.5 text-sm {isReadyToGenerate
 									? 'text-success'
 									: 'text-warning-ink'}"
 							>
+								{#if isReadyToGenerate}
+									<span class="setup-ready-dot" aria-hidden="true"></span>
+								{/if}
 								{isReadyToGenerate
 									? 'Ready'
 									: playerCount < minPlayers
@@ -410,3 +452,29 @@
 		{/if}
 	</div>
 </div>
+
+<style>
+	.setup-ready-dot {
+		width: 0.45rem;
+		height: 0.45rem;
+		border-radius: 50%;
+		background: currentColor;
+		flex-shrink: 0;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.setup-count-pop {
+			animation: setup-snap 220ms cubic-bezier(0.16, 1, 0.3, 1);
+		}
+	}
+	@keyframes setup-snap {
+		0% {
+			transform: scale(0.88);
+		}
+		60% {
+			transform: scale(1.08);
+		}
+		100% {
+			transform: scale(1);
+		}
+	}
+</style>
