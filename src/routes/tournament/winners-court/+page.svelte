@@ -3,7 +3,18 @@
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
 	import HelpButton from '$lib/components/tournament/HelpButton.svelte';
-	import { HELP_WINNERS_INTRO } from '$lib/tournament/content/help';
+	import {
+		HELP_COURT_NAMES,
+		HELP_COURTS,
+		HELP_TWIST_MODE,
+		HELP_WINNERS_INTRO,
+		MODE_EXPLAINERS
+	} from '$lib/tournament/content/help';
+	import {
+		buildBreadcrumbJsonLd,
+		buildModeJsonLd,
+		serializeJsonLd
+	} from '$lib/seo/structuredData';
 	import { setupStartError } from '$lib/tournament/booking';
 	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
@@ -25,10 +36,34 @@
 	const tsState = $derived(tournament.state);
 	const isLocked = $derived(tsState.isLocked);
 	const playerCount = $derived(tsState.players.length);
-	const maxCourts = $derived(Math.max(1, Math.floor(playerCount / 4)));
-	const activeCourts = $derived(
-		playerCount >= 4 ? Math.min(Math.max(1, tsState.courts || 1), maxCourts) : Math.max(1, tsState.courts || 1)
+	const maxPlayableCourts = $derived(Math.floor(playerCount / 4));
+	const activeCourts = $derived(Math.min(16, Math.max(1, tsState.courts || 1)));
+	const activeCourtsWhenStarting = $derived(
+		playerCount >= 4 ? Math.min(activeCourts, maxPlayableCourts) : 0
 	);
+	const restingCount = $derived(
+		activeCourtsWhenStarting > 0 ? playerCount - activeCourtsWhenStarting * 4 : 0
+	);
+	const winnersExplainer = MODE_EXPLAINERS['winners-court'];
+	const winnersStructuredData = [
+		buildBreadcrumbJsonLd([
+			{ name: 'Home', url: 'https://padelcompanion.se/' },
+			{ name: 'Tournament Engine', url: 'https://padelcompanion.se/tournament/' },
+			{ name: 'Winners Court', url: 'https://padelcompanion.se/tournament/winners-court/' }
+		]),
+		buildModeJsonLd({
+			name: 'Padel Winners Court Tournament Generator',
+			description:
+				'Run live Winners Court padel tournaments with automatic court promotion, Twist Mode partner splitting, fair standby queue rotation, and live QR standings.',
+			url: 'https://padelcompanion.se/tournament/winners-court/',
+			featureList: [
+				'Automatic winners-up, losers-down court promotion',
+				'Twist Mode toggle to split partners or keep winning pairs together',
+				'1 to 16 courts with fair standby queue rotation by fewest matches',
+				'Live QR code scoreboard and custom court labels'
+			]
+		})
+	];
 	const setupError = $derived(setupStartError(tsState));
 	const isReadyToGenerate = $derived(!setupError);
 
@@ -41,12 +76,6 @@
 			activeStep = 3;
 		} else if (activeStep === 3) {
 			activeStep = 1;
-		}
-	});
-
-	$effect(() => {
-		if (playerCount >= 4 && tsState.courts > maxCourts) {
-			tournament.updateField('courts', maxCourts);
 		}
 	});
 
@@ -137,17 +166,33 @@
 </script>
 
 <svelte:head>
-	<title>Winners Court Tournament | Padel Companion</title>
+	<title>Winners Court Padel Tournament | Padel Companion</title>
 	<meta
 		name="description"
-		content="Create Winners Court padel tournaments with court movement, live scoring, and standings."
+		content="Run live Winners Court padel tournaments with automatic court promotion, Twist Mode partner rotation, fair standby queue, and QR standings."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/tournament/winners-court/" />
 	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Padel Companion" />
+	<meta property="og:locale" content="en_US" />
 	<meta property="og:url" content="https://padelcompanion.se/tournament/winners-court/" />
-	<meta property="og:title" content="Winners Court Tournament | Padel Companion" />
-	<meta property="og:description" content="Create Winners Court padel tournaments." />
+	<meta property="og:title" content="Winners Court Padel Tournament | Padel Companion" />
+	<meta
+		property="og:description"
+		content="Create Winners Court padel tournaments with automatic court movement, Twist Mode, and live standings."
+	/>
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta property="og:image:alt" content="Padel Companion app icon" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Winners Court Padel Tournament | Padel Companion" />
+	<meta
+		name="twitter:description"
+		content="Run Winners Court padel tournaments in your browser with automatic court promotion and live QR scoreboards."
+	/>
+	<meta name="twitter:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta name="twitter:image:alt" content="Padel Companion app icon" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+	{@html '<script type="application/ld+json">' + serializeJsonLd(winnersStructuredData) + '<' + '/script>'}
 </svelte:head>
 
 <div class="relative min-h-[70dvh] bg-background pb-12 font-sans text-foreground">
@@ -242,13 +287,46 @@
 									/>
 								</div>
 
+								<!-- Mode Explainer Box -->
+								<div class="rounded-xl border border-accent/25 bg-accent/5 p-4 text-left">
+									<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+										<h5 class="font-display text-base font-bold tracking-tight text-foreground">
+											{winnersExplainer.title}
+										</h5>
+										<span class="text-xs font-semibold text-accent-ink">
+											Best for: {winnersExplainer.bestFor}
+										</span>
+									</div>
+									<p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+										{winnersExplainer.summary}
+									</p>
+									<ul class="mt-2.5 space-y-1 text-xs leading-relaxed text-foreground/90">
+										{#each winnersExplainer.highlights as bullet (bullet)}
+											<li class="flex items-start gap-2">
+												<span
+													class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+													aria-hidden="true"
+												></span>
+												<span>{bullet}</span>
+											</li>
+										{/each}
+									</ul>
+								</div>
+
 								<!-- Options Grid -->
 								<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 									<!-- Twist Mode toggle -->
 									<div class="flex flex-col gap-2">
-										<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-											>Twist Mode</span
-										>
+										<div class="flex items-center gap-1">
+											<span class="text-xs font-semibold tracking-normal text-muted-foreground"
+												>Twist Mode</span
+											>
+											<HelpButton
+												compact
+												title={HELP_TWIST_MODE.title}
+												content={HELP_TWIST_MODE.content}
+											/>
+										</div>
 										<div
 											class="flex min-h-11 items-center justify-between rounded-card border border-border bg-muted/40 px-4 py-2"
 										>
@@ -275,9 +353,16 @@
 
 									<!-- Active Courts -->
 									<div class="flex flex-col gap-2">
-										<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-											>Active Courts</span
-										>
+										<div class="flex items-center gap-1">
+											<span class="text-xs font-semibold tracking-normal text-muted-foreground"
+												>Active Courts</span
+											>
+											<HelpButton
+												compact
+												title={HELP_COURTS.title}
+												content={HELP_COURTS.content}
+											/>
+										</div>
 										<div
 											class="flex min-h-11 items-center justify-between rounded-card border border-border bg-muted/40 px-3 py-1.5"
 										>
@@ -299,9 +384,9 @@
 												<button
 													type="button"
 													aria-label="Increase courts"
-													disabled={activeCourts >= maxCourts}
+													disabled={activeCourts >= 16}
 													onclick={() =>
-														tournament.updateField('courts', Math.min(maxCourts, activeCourts + 1))}
+														tournament.updateField('courts', Math.min(16, activeCourts + 1))}
 													class="flex h-11 w-11 cursor-pointer items-center justify-center border-l border-border text-sm font-bold text-accent-ink transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
 												>
 													+
@@ -309,10 +394,82 @@
 											</div>
 										</div>
 										<p class="text-xs text-muted-foreground">
-											Up to {maxCourts} {maxCourts === 1 ? 'court' : 'courts'} for {playerCount} players.
+											Up to {Math.max(1, maxPlayableCourts)}
+											{Math.max(1, maxPlayableCourts) === 1 ? 'court' : 'courts'} playable with {playerCount}
+											players.
 										</p>
 									</div>
 								</div>
+
+								<!-- Inline Court & Standby Queue Notice -->
+								{#if playerCount < 4}
+									<div
+										role="status"
+										class="flex items-start gap-2.5 rounded-lg border border-warning-ink/35 bg-warning/50 px-3 py-2.5 text-xs leading-relaxed text-warning-foreground"
+									>
+										<span
+											aria-hidden="true"
+											class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+											>!</span
+										>
+										<p>
+											{playerCount}/4 players needed for 1 court — add at least {4 - playerCount}
+											more {4 - playerCount === 1 ? 'player' : 'players'} to start.
+										</p>
+									</div>
+								{:else if activeCourts > maxPlayableCourts}
+									<div
+										role="status"
+										class="flex items-start gap-2.5 rounded-lg border border-warning-ink/35 bg-warning/50 px-3 py-2.5 text-xs leading-relaxed text-warning-foreground"
+									>
+										<span
+											aria-hidden="true"
+											class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+											>!</span
+										>
+										<p>
+											{playerCount} players isn’t enough for {activeCourts} full courts ({playerCount}/{activeCourts *
+												4} needed) — {maxPlayableCourts}
+											{maxPlayableCourts === 1 ? 'court' : 'courts'} will run at start{#if restingCount > 0},
+												with {restingCount}
+												{restingCount === 1 ? 'player waiting' : 'players waiting'} in the standby queue,
+												rotated fairly by fewest matches{/if}.
+										</p>
+									</div>
+								{:else if restingCount > 0}
+									<div
+										role="status"
+										class="flex items-start gap-2.5 rounded-lg border border-accent/25 bg-accent/5 px-3 py-2.5 text-xs leading-relaxed text-foreground"
+									>
+										<span
+											aria-hidden="true"
+											class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/15 font-sans text-[11px] font-bold text-accent-ink"
+											>!</span
+										>
+										<p>
+											{activeCourtsWhenStarting * 4} of {playerCount} players play each round across
+											{activeCourtsWhenStarting}
+											{activeCourtsWhenStarting === 1 ? 'court' : 'courts'}; {restingCount}
+											{restingCount === 1 ? 'player waits' : 'players wait'} in the standby queue and
+											rotate back in by fewest matches played.
+										</p>
+									</div>
+								{:else}
+									<div
+										role="status"
+										class="flex items-start gap-2.5 rounded-lg border border-success/30 bg-mint/40 px-3 py-2.5 text-xs leading-relaxed text-foreground"
+									>
+										<span
+											aria-hidden="true"
+											class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-success/15 font-sans text-[11px] font-bold text-success"
+											>!</span
+										>
+										<p>
+											Exact fit: all {playerCount} players play every round across {activeCourts}
+											{activeCourts === 1 ? 'court' : 'courts'} with nobody waiting in the standby queue.
+										</p>
+									</div>
+								{/if}
 
 								<!-- Number of Players Slider -->
 								<div class="flex flex-col gap-2 pt-2">
@@ -374,11 +531,18 @@
 									<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 										<!-- Court Labels -->
 										<div class="flex flex-col gap-2 sm:col-span-2">
-											<label
-												for="wc-court-format"
-												class="text-xs font-semibold tracking-normal text-muted-foreground"
-												>Court Labels</label
-											>
+											<div class="flex items-center gap-1">
+												<label
+													for="wc-court-format"
+													class="text-xs font-semibold tracking-normal text-muted-foreground"
+													>Court Labels</label
+												>
+												<HelpButton
+													compact
+													title={HELP_COURT_NAMES.title}
+													content={HELP_COURT_NAMES.content}
+												/>
+											</div>
 											<div class="relative">
 												<select
 													id="wc-court-format"
@@ -430,17 +594,6 @@
 											</div>
 										</div>
 									{/if}
-								</div>
-
-								<!-- Info Card banner -->
-								<div
-									class="flex gap-3 rounded-card border border-accent/20 bg-accent/5 p-4 text-accent-ink"
-								>
-									<Icons name="info" class="mt-0.5 h-4 w-4 shrink-0" />
-									<p class="text-xs leading-relaxed font-bold tracking-normal">
-										Winners Court is a dynamic format where the winners of each match move to a
-										"higher" court, and losers move to a "lower" court.
-									</p>
 								</div>
 							</div>
 						{:else if activeStep === 2}

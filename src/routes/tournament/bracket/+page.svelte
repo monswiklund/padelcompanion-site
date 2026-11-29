@@ -1,6 +1,17 @@
 <script lang="ts">
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
+	import HelpButton from '$lib/components/tournament/HelpButton.svelte';
+	import {
+		HELP_BRACKET_SEEDING,
+		HELP_COURT_NAMES,
+		MODE_EXPLAINERS
+	} from '$lib/tournament/content/help';
+	import {
+		buildBreadcrumbJsonLd,
+		buildModeJsonLd,
+		serializeJsonLd
+	} from '$lib/seo/structuredData';
 	import { setupStartError } from '$lib/tournament/booking';
 	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
@@ -21,6 +32,28 @@
 	const tsState = $derived(tournament.state);
 	const isLocked = $derived(tsState.isLocked);
 	const playerCount = $derived(tsState.players.length);
+	const bracketSlots = $derived(Math.pow(2, Math.ceil(Math.log2(Math.max(4, playerCount || 4)))));
+	const byeCount = $derived(playerCount >= 4 ? bracketSlots - playerCount : 0);
+	const bracketExplainer = MODE_EXPLAINERS.bracket;
+	const bracketStructuredData = [
+		buildBreadcrumbJsonLd([
+			{ name: 'Home', url: 'https://padelcompanion.se/' },
+			{ name: 'Tournament Engine', url: 'https://padelcompanion.se/tournament/' },
+			{ name: 'Knockout Bracket', url: 'https://padelcompanion.se/tournament/bracket/' }
+		]),
+		buildModeJsonLd({
+			name: 'Padel Knockout Bracket Generator',
+			description:
+				'Create seeded single-elimination padel bracket tournaments from 4 to 128 entrants with automatic first-round byes, custom court labels, and live QR scoreboards.',
+			url: 'https://padelcompanion.se/tournament/bracket/',
+			featureList: [
+				'Automatic power-of-2 bracket seeding for 4 to 128 entrants',
+				'Evenly placed automatic first-round byes',
+				'Live interactive knockout tree and score progression',
+				'Custom court labels and shareable QR scoreboard'
+			]
+		})
+	];
 	const setupError = $derived(setupStartError(tsState));
 	const isReadyToGenerate = $derived(!setupError);
 
@@ -108,17 +141,33 @@
 </script>
 
 <svelte:head>
-	<title>Bracket Tournament | Padel Companion</title>
+	<title>Knockout Bracket Padel Generator | Padel Companion</title>
 	<meta
 		name="description"
-		content="Create padel bracket tournaments with seeded matches, live scoring, and standings."
+		content="Generate seeded padel knockout brackets for 4 to 128 teams or players with automatic first-round byes, live match progression, and QR scoreboards."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/tournament/bracket/" />
 	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Padel Companion" />
+	<meta property="og:locale" content="en_US" />
 	<meta property="og:url" content="https://padelcompanion.se/tournament/bracket/" />
-	<meta property="og:title" content="Bracket Tournament | Padel Companion" />
-	<meta property="og:description" content="Create padel bracket tournaments." />
+	<meta property="og:title" content="Knockout Bracket Padel Generator | Padel Companion" />
+	<meta
+		property="og:description"
+		content="Create seeded single-elimination padel bracket tournaments with automatic byes and live standings."
+	/>
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta property="og:image:alt" content="Padel Companion app icon" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Knockout Bracket Padel Generator | Padel Companion" />
+	<meta
+		name="twitter:description"
+		content="Run seeded padel knockout brackets with automatic first-round byes and live QR scoreboards."
+	/>
+	<meta name="twitter:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta name="twitter:image:alt" content="Padel Companion app icon" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+	{@html '<script type="application/ld+json">' + serializeJsonLd(bracketStructuredData) + '<' + '/script>'}
 </svelte:head>
 
 <div class="relative min-h-[70dvh] bg-background pb-12 font-sans text-foreground">
@@ -210,21 +259,102 @@
 									/>
 								</div>
 
+								<!-- Mode Explainer Box -->
+								<div class="rounded-xl border border-accent/25 bg-accent/5 p-4 text-left">
+									<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+										<h5 class="font-display text-base font-bold tracking-tight text-foreground">
+											{bracketExplainer.title}
+										</h5>
+										<span class="text-xs font-semibold text-accent-ink">
+											Best for: {bracketExplainer.bestFor}
+										</span>
+									</div>
+									<p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+										{bracketExplainer.summary}
+									</p>
+									<ul class="mt-2.5 space-y-1 text-xs leading-relaxed text-foreground/90">
+										{#each bracketExplainer.highlights as bullet (bullet)}
+											<li class="flex items-start gap-2">
+												<span
+													class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+													aria-hidden="true"
+												></span>
+												<span>{bullet}</span>
+											</li>
+										{/each}
+									</ul>
+								</div>
+
 								<!-- Settings Grid -->
 								<div class="grid grid-cols-1 gap-4">
 									<!-- Bracket Size -->
 									<div class="flex flex-col gap-2">
-										<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-											>Bracket Size</span
-										>
+										<div class="flex items-center gap-1">
+											<span class="text-xs font-semibold tracking-normal text-muted-foreground"
+												>Bracket Size</span
+											>
+											<HelpButton
+												compact
+												title={HELP_BRACKET_SEEDING.title}
+												content={HELP_BRACKET_SEEDING.content}
+											/>
+										</div>
 										<div
-											class="flex min-h-[48px] items-center justify-between rounded-card border border-border bg-muted/40 px-2 py-2.5"
+											class="flex min-h-[48px] items-center justify-between rounded-card border border-border bg-muted/40 px-3 py-2.5"
 										>
 											<span class="text-xs font-bold text-foreground">Grid Slots</span>
 											<span class="text-xs font-semibold text-accent-ink">
-												{Math.pow(2, Math.ceil(Math.log2(playerCount || 4)))} Slots
+												{bracketSlots} Slots
 											</span>
 										</div>
+
+										{#if playerCount < 4}
+											<div
+												role="status"
+												class="flex items-start gap-2.5 rounded-lg border border-warning-ink/35 bg-warning/50 px-3 py-2.5 text-xs leading-relaxed text-warning-foreground"
+											>
+												<span
+													aria-hidden="true"
+													class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+													>!</span
+												>
+												<p>
+													{playerCount}/4 entrants needed for a knockout bracket — add at least {4 -
+														playerCount} more.
+												</p>
+											</div>
+										{:else if byeCount > 0}
+											<div
+												role="status"
+												class="flex items-start gap-2.5 rounded-lg border border-accent/25 bg-accent/5 px-3 py-2.5 text-xs leading-relaxed text-foreground"
+											>
+												<span
+													aria-hidden="true"
+													class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/15 font-sans text-[11px] font-bold text-accent-ink"
+													>!</span
+												>
+												<p>
+													With {playerCount} entrants in a {bracketSlots}-slot bracket, {byeCount}
+													automatic first-round {byeCount === 1 ? 'bye applies' : 'byes apply'} so top-listed
+													seeds advance directly to Round 2.
+												</p>
+											</div>
+										{:else}
+											<div
+												role="status"
+												class="flex items-start gap-2.5 rounded-lg border border-success/30 bg-mint/40 px-3 py-2.5 text-xs leading-relaxed text-foreground"
+											>
+												<span
+													aria-hidden="true"
+													class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-success/15 font-sans text-[11px] font-bold text-success"
+													>!</span
+												>
+												<p>
+													Exact {bracketSlots}-slot knockout draw — all {playerCount} entrants play Round
+													1 with no first-round byes.
+												</p>
+											</div>
+										{/if}
 									</div>
 								</div>
 
@@ -287,11 +417,18 @@
 									<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 										<!-- Court Labels -->
 										<div class="flex flex-col gap-2 sm:col-span-2">
-											<label
-												for="bracket-court-format"
-												class="text-xs font-semibold tracking-normal text-muted-foreground"
-												>Court Labels</label
-											>
+											<div class="flex items-center gap-1">
+												<label
+													for="bracket-court-format"
+													class="text-xs font-semibold tracking-normal text-muted-foreground"
+													>Court Labels</label
+												>
+												<HelpButton
+													compact
+													title={HELP_COURT_NAMES.title}
+													content={HELP_COURT_NAMES.content}
+												/>
+											</div>
 											<div class="relative">
 												<select
 													id="bracket-court-format"
@@ -343,17 +480,6 @@
 											</div>
 										</div>
 									{/if}
-								</div>
-
-								<!-- Info Card banner -->
-								<div
-									class="flex gap-3 rounded-card border border-accent/20 bg-accent/5 p-4 text-accent-ink"
-								>
-									<Icons name="info" class="mt-0.5 h-4 w-4 shrink-0" />
-									<p class="text-xs leading-relaxed font-bold tracking-normal">
-										The bracket will automatically generate seeds based on the player list. Players
-										will be paired in a single-elimination format.
-									</p>
 								</div>
 							</div>
 						{:else if activeStep === 2}

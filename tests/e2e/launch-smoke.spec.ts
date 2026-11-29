@@ -178,6 +178,183 @@ test.describe('launch smoke', () => {
 			'true'
 		);
 	});
+
+	test('CourtsidePreview animates step progress and switches across all 4 modes', async ({
+		page
+	}) => {
+		await page.goto('/');
+		const preview = page.getByRole('region', { name: 'Animated game mode previews' });
+		await expect(preview).toBeVisible();
+
+		// Active step renders a running left-to-right progress fill that freezes on pause
+		const round1Btn = preview.getByRole('button', { name: 'Round 1', exact: true });
+		const round2Btn = preview.getByRole('button', { name: 'Round 2', exact: true });
+		await expect(round1Btn).toHaveAttribute('aria-pressed', 'true');
+		const activeFill = preview.locator('.step-btn.active .step-fill');
+		await expect(activeFill).toBeVisible();
+		const animInfo = await activeFill.evaluate((el) => {
+			const cs = getComputedStyle(el);
+			return { name: cs.animationName, playState: cs.animationPlayState };
+		});
+		expect(animInfo.name).toContain('step-fill');
+		expect(animInfo.playState).toBe('running');
+
+		await preview.getByRole('button', { name: 'Pause preview' }).click();
+		await expect(activeFill).toHaveClass(/paused/);
+		const pausedPlayState = await activeFill.evaluate(
+			(el) => getComputedStyle(el).animationPlayState
+		);
+		expect(pausedPlayState).toBe('paused');
+
+		await preview.getByRole('button', { name: 'Play preview' }).click();
+		await expect(round2Btn).toHaveAttribute('aria-pressed', 'true', { timeout: 4500 });
+		await expect(round1Btn).toHaveClass(/done/);
+
+		// Switching across all 4 modes updates the sliding tab indicator and stage content
+		const indicator = preview.locator('.console-tab-indicator');
+		const indicatorPositions: string[] = [];
+		const modeChecks = [
+			{ tab: 'Division', expectedText: 'Division Playoffs' },
+			{ tab: 'Winners Court', expectedText: 'Court 1 · Top Court' },
+			{ tab: 'Mexicano', expectedText: 'Mexicano · Round 1' },
+			{ tab: 'Americano', expectedText: 'Americano · Round 1' }
+		] as const;
+
+		for (const { tab, expectedText } of modeChecks) {
+			await preview.getByRole('tab', { name: tab }).click();
+			await expect(preview.getByText(expectedText)).toBeVisible();
+			const transform = await indicator.evaluate((el) => el.style.transform);
+			expect(transform).toMatch(/translateX\(/);
+			indicatorPositions.push(transform);
+		}
+		expect(new Set(indicatorPositions).size).toBe(4);
+		await expectHealthyPage(page);
+	});
+
+	test('Generator allows freer court selection, updates Mode Explainer, and opens help dialogs', async ({
+		page
+	}) => {
+		await page.goto('/tournament/generator/');
+
+		// Mode Explainer box starts on Americano and updates for Mexicano & Team Mexicano
+		await expect(
+			page.getByText('Social round-robin where every player partners with everyone else')
+		).toBeVisible();
+		await page.getByRole('button', { name: 'Mexicano', exact: true }).click();
+		await expect(
+			page.getByText('Dynamic round-by-round matchmaking that pairs players by live standings')
+		).toBeVisible();
+		await page.getByRole('switch', { name: 'Team Mexicano' }).click();
+		await expect(
+			page.getByText('Fixed pairs face dynamically matched opponents based on live team standings')
+		).toBeVisible();
+
+		// Switch back to solo Americano for 4-per-court capacity checks
+		await page.getByRole('switch', { name: 'Team Mexicano' }).click();
+		await page.getByRole('button', { name: 'Americano', exact: true }).click();
+
+		// Freer court selection works even at 0 players (default 2 -> 3) and shows inline `!` notice
+		const incCourts = page.getByRole('button', { name: 'Increase courts', exact: true });
+		const decCourts = page.getByRole('button', { name: 'Decrease courts', exact: true });
+		await expect(incCourts).toBeEnabled();
+		await incCourts.click();
+		await expect(
+			page.getByRole('status').filter({ hasText: 'No players added yet. 3 courts need 12 players' })
+		).toBeVisible();
+
+		// Add 5 players in Step 2, then check insufficient-court warning and fair rest notice
+		await page.getByRole('button', { name: '2. Players', exact: true }).click();
+		const playerInput = page.getByRole('textbox', { name: 'Player name' });
+		for (const name of ['Alice', 'Bob', 'Cara', 'Dan', 'Eli']) {
+			await playerInput.fill(name);
+			await playerInput.press('Enter');
+		}
+		await page.getByRole('button', { name: '1. Settings', exact: true }).click();
+		await expect(
+			page
+				.getByRole('status')
+				.filter({
+					hasText:
+						'5 players isn’t enough for 3 full courts (5/12 needed) — 1 court will be active, with 1 player sitting out per round, rotated fairly by the algorithm.'
+				})
+		).toBeVisible();
+
+		await decCourts.click();
+		await decCourts.click();
+		await expect(
+			page
+				.getByRole('status')
+				.filter({
+					hasText:
+						'4 of 5 players play each round on 1 court; 1 player will sit out per round, rotated fairly by our algorithm'
+				})
+		).toBeVisible();
+
+		// Clicking a compact `?` HelpButton opens and closes the help dialog
+		await page.getByRole('button', { name: 'Help: Court Settings' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByRole('heading', { name: 'Court Settings' })).toBeVisible();
+		await expect(dialog.getByText('Number of Courts (1–16)')).toBeVisible();
+		await dialog.getByRole('button', { name: 'Close help' }).click();
+		await expect(dialog).toHaveCount(0);
+	});
+
+	test('SEO metadata, canonical link, OpenGraph tags, and JSON-LD render on / and /tournament/generator/', async ({
+		page
+	}) => {
+		const targets = [
+			{
+				route: '/',
+				expectedCanonical: 'https://padelcompanion.se/',
+				expectedTypes: ['WebSite', 'WebApplication', 'SoftwareApplication', 'FAQPage']
+			},
+			{
+				route: '/tournament/generator/',
+				expectedCanonical: 'https://padelcompanion.se/tournament/generator/',
+				expectedTypes: ['BreadcrumbList', 'WebApplication']
+			}
+		];
+
+		for (const { route, expectedCanonical, expectedTypes } of targets) {
+			await page.goto(route);
+			await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+				'href',
+				expectedCanonical
+			);
+			await expect(page.locator('meta[property="og:url"]')).toHaveAttribute(
+				'content',
+				expectedCanonical
+			);
+			await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'website');
+			const ogTitle = await page.locator('meta[property="og:title"]').getAttribute('content');
+			const ogDesc = await page.locator('meta[property="og:description"]').getAttribute('content');
+			const ogImage = await page.locator('meta[property="og:image"]').getAttribute('content');
+			expect(ogTitle?.trim().length).toBeGreaterThan(10);
+			expect(ogDesc?.trim().length).toBeGreaterThan(20);
+			expect(ogImage).toBe('https://padelcompanion.se/assets/app-icon.jpeg');
+			await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+				'content',
+				'summary_large_image'
+			);
+
+			const jsonLdScripts = await page
+				.locator('script[type="application/ld+json"]')
+				.allTextContents();
+			expect(jsonLdScripts.length).toBeGreaterThanOrEqual(1);
+			const parsed = jsonLdScripts.flatMap((raw) => {
+				const data = JSON.parse(raw);
+				return Array.isArray(data) ? data : [data];
+			});
+			for (const entry of parsed) {
+				expect(entry['@context']).toBe('https://schema.org');
+			}
+			const types = parsed.map((entry) => entry['@type']);
+			for (const expectedType of expectedTypes) {
+				expect(types).toContain(expectedType);
+			}
+		}
+	});
 });
 
 declare global {

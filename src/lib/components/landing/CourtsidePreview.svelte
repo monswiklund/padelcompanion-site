@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
+	import { fade, fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import ShuffleIcon from '@lucide/svelte/icons/shuffle';
 	import GitForkIcon from '@lucide/svelte/icons/git-fork';
@@ -13,6 +14,12 @@
 
 	type ModeId = 'americano' | 'bracket' | 'winners-court' | 'mexicano';
 	type BeatIndex = 0 | 1 | 2 | 3;
+	type SubPhase = 0 | 1 | 2;
+
+	const BEAT_DURATION_MS = 2200;
+	const FINAL_BEAT_DURATION_MS = 2800;
+	const SUBPHASE_1_MS = 600;
+	const SUBPHASE_2_MS = 1100;
 
 	const MODES: ReadonlyArray<{ id: ModeId; label: string; steps: readonly [string, string, string, string] }> = [
 		{ id: 'americano', label: 'Americano', steps: ['Round 1', 'Round 2', 'Round 3', 'Winner'] },
@@ -183,12 +190,33 @@
 	] as const;
 
 	let activeMode = $state<ModeId>('americano');
+	let modeDirection = $state<1 | -1>(1);
 	let beatIndex = $state<BeatIndex>(0);
+	let subPhase = $state<SubPhase>(0);
 	let isPlaying = $state(true);
 	let prefersReducedMotion = $state(false);
-	let tabElements = $state<Record<string, HTMLButtonElement | null>>({});
+	const tabElements = $state<Record<string, HTMLButtonElement | null>>({});
+	let tabIndicator = $state<{ left: number; width: number } | null>(null);
+	let tabIndicatorReady = $state(false);
+	let fillEpoch = $state(0);
+	let solidActiveStep = $state(false);
+	let currentBeatDuration = $state(BEAT_DURATION_MS);
 
 	const activeModeDef = $derived(MODES.find((m) => m.id === activeMode)!);
+
+	const americanoRows = $derived.by(() => {
+		if (beatIndex > 0 && subPhase < 2) {
+			return AMERICANO_BEATS[beatIndex - 1].rows;
+		}
+		return AMERICANO_BEATS[beatIndex].rows;
+	});
+
+	const mexicanoRows = $derived.by(() => {
+		if (beatIndex > 0 && subPhase < 2) {
+			return MEXICANO_BEATS[beatIndex - 1].rows;
+		}
+		return MEXICANO_BEATS[beatIndex].rows;
+	});
 
 	const headerStatus = $derived.by(() => {
 		if (activeMode === 'americano') return AMERICANO_BEATS[beatIndex].status;
@@ -204,72 +232,162 @@
 		return MEXICANO_BEATS[beatIndex].caption;
 	});
 
-	let cycleTimer: number | undefined;
+	let beatStartedAt = 0;
+	let beatElapsedBeforePause = 0;
+	let phaseTimers: number[] = [];
 
-	function clearCycleTimer() {
-		if (cycleTimer !== undefined) {
-			window.clearTimeout(cycleTimer);
-			cycleTimer = undefined;
+	function clearPhaseTimers() {
+		for (const id of phaseTimers) {
+			window.clearTimeout(id);
 		}
+		phaseTimers = [];
 	}
 
-	function scheduleNextBeat() {
-		clearCycleTimer();
-		if (!isPlaying || prefersReducedMotion) return;
-		const delay = beatIndex === 3 ? 3100 : 2350;
-		cycleTimer = window.setTimeout(() => {
-			if (!isPlaying || prefersReducedMotion) return;
-			if (beatIndex < 3) {
-				beatIndex = (beatIndex + 1) as BeatIndex;
-			} else {
-				const idx = MODES.findIndex((m) => m.id === activeMode);
-				activeMode = MODES[(idx + 1) % MODES.length].id;
-				beatIndex = 0;
-			}
-			scheduleNextBeat();
-		}, delay);
+	function updateTabIndicator(mode: ModeId = activeMode) {
+		const el = tabElements[mode];
+		if (!el) return;
+		tabIndicator = {
+			left: el.offsetLeft + 6,
+			width: Math.max(16, el.offsetWidth - 12)
+		};
 	}
+
+	function startBeatFrom(elapsedMs: number) {
+		clearPhaseTimers();
+		if (!isPlaying || prefersReducedMotion) return;
+
+		const duration = beatIndex === 3 ? FINAL_BEAT_DURATION_MS : BEAT_DURATION_MS;
+		currentBeatDuration = duration;
+		beatStartedAt = performance.now() - elapsedMs;
+
+		if (elapsedMs < SUBPHASE_1_MS) {
+			subPhase = 0;
+			phaseTimers.push(
+				window.setTimeout(() => {
+					if (isPlaying && !prefersReducedMotion) subPhase = 1;
+				}, SUBPHASE_1_MS - elapsedMs)
+			);
+			phaseTimers.push(
+				window.setTimeout(() => {
+					if (isPlaying && !prefersReducedMotion) subPhase = 2;
+				}, SUBPHASE_2_MS - elapsedMs)
+			);
+		} else if (elapsedMs < SUBPHASE_2_MS) {
+			subPhase = 1;
+			phaseTimers.push(
+				window.setTimeout(() => {
+					if (isPlaying && !prefersReducedMotion) subPhase = 2;
+				}, SUBPHASE_2_MS - elapsedMs)
+			);
+		} else {
+			subPhase = 2;
+		}
+
+		phaseTimers.push(
+			window.setTimeout(() => {
+				if (!isPlaying || prefersReducedMotion) return;
+				beatElapsedBeforePause = 0;
+				solidActiveStep = false;
+				if (beatIndex < 3) {
+					beatIndex = (beatIndex + 1) as BeatIndex;
+				} else {
+					const idx = MODES.findIndex((m) => m.id === activeMode);
+					modeDirection = 1;
+					activeMode = MODES[(idx + 1) % MODES.length].id;
+					beatIndex = 0;
+				}
+				fillEpoch += 1;
+				startBeatFrom(0);
+			}, Math.max(40, duration - elapsedMs))
+		);
+	}
+
+	$effect(() => {
+		updateTabIndicator(activeMode);
+	});
 
 	onMount(() => {
 		prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		updateTabIndicator();
+		const rafId = window.requestAnimationFrame(() => {
+			tabIndicatorReady = true;
+		});
+
+		const handleResize = () => updateTabIndicator();
+		window.addEventListener('resize', handleResize);
+
 		if (prefersReducedMotion) {
 			isPlaying = false;
 			beatIndex = 2;
-			return;
+			subPhase = 2;
+			solidActiveStep = true;
+		} else {
+			solidActiveStep = false;
+			startBeatFrom(0);
 		}
-		scheduleNextBeat();
-		return () => clearCycleTimer();
+
+		return () => {
+			window.cancelAnimationFrame(rafId);
+			window.removeEventListener('resize', handleResize);
+			clearPhaseTimers();
+		};
 	});
 
 	function selectMode(mode: ModeId, focusTab = false) {
+		const nextIdx = MODES.findIndex((m) => m.id === mode);
+		const currentIdx = MODES.findIndex((m) => m.id === activeMode);
+		if (nextIdx !== currentIdx) {
+			modeDirection = nextIdx > currentIdx ? 1 : -1;
+		}
+
 		activeMode = mode;
 		beatIndex = prefersReducedMotion ? 2 : 0;
+		subPhase = prefersReducedMotion ? 2 : 0;
+		beatElapsedBeforePause = 0;
+		solidActiveStep = prefersReducedMotion || !isPlaying;
+		fillEpoch += 1;
+
 		const el = tabElements[mode];
 		if (el) {
 			if (focusTab) el.focus();
 			el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		}
-		if (isPlaying) {
-			scheduleNextBeat();
+		if (isPlaying && !prefersReducedMotion) {
+			startBeatFrom(0);
 		}
 	}
 
 	function jumpToBeat(idx: BeatIndex) {
 		isPlaying = false;
-		clearCycleTimer();
+		clearPhaseTimers();
 		beatIndex = idx;
+		subPhase = 2;
+		solidActiveStep = true;
+		beatElapsedBeforePause = 0;
 	}
 
 	function togglePlayback() {
+		if (prefersReducedMotion) return;
 		if (isPlaying) {
 			isPlaying = false;
-			clearCycleTimer();
+			beatElapsedBeforePause = Math.min(
+				currentBeatDuration,
+				Math.max(0, performance.now() - beatStartedAt)
+			);
+			clearPhaseTimers();
 		} else {
 			isPlaying = true;
-			if (beatIndex === 3) {
-				beatIndex = 0;
+			if (solidActiveStep) {
+				if (beatIndex === 3) {
+					beatIndex = 0;
+				}
+				solidActiveStep = false;
+				beatElapsedBeforePause = 0;
+				fillEpoch += 1;
+				startBeatFrom(0);
+			} else {
+				startBeatFrom(beatElapsedBeforePause);
 			}
-			scheduleNextBeat();
 		}
 	}
 
@@ -312,6 +430,14 @@
 
 		<div class="tab-scroller">
 			<div class="console-tabs" role="tablist" aria-label="Game mode previews">
+				<span
+					class="console-tab-indicator"
+					class:animated={tabIndicatorReady && !prefersReducedMotion}
+					style:transform={tabIndicator ? `translateX(${tabIndicator.left}px)` : undefined}
+					style:width={tabIndicator ? `${tabIndicator.width}px` : undefined}
+					style:opacity={tabIndicator ? 1 : 0}
+					aria-hidden="true"
+				></span>
 				{#each MODES as mode, idx (mode.id)}
 					{@const isSelected = activeMode === mode.id}
 					<button
@@ -324,6 +450,7 @@
 						onclick={() => selectMode(mode.id)}
 						onkeydown={(e) => handleTabKeydown(e, idx)}
 						class="console-tab"
+						class:fallback-underline={isSelected && !tabIndicator}
 					>
 						{#if mode.id === 'americano'}
 							<ShuffleIcon size={14} aria-hidden="true" />
@@ -342,341 +469,433 @@
 	</header>
 
 	<div class="console-body" role="tabpanel" aria-labelledby={`hero-mode-tab-${activeMode}`}>
-		<div class="stage-panel">
-			{#if activeMode === 'americano'}
-				{@const frame = AMERICANO_BEATS[beatIndex]}
-				<div class="courts-grid">
-					<div class="court-panel">
-						<div class="court-meta">
-							<span class="court-label">Court 1</span>
-							<span class="court-status done">
-								<CheckIcon size={11} aria-hidden="true" />
-								{frame.c1.state}
-							</span>
-						</div>
-						<div class="mini-court">
-							<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
-								<rect width="400" height="200" rx="6" fill="#173e84" />
-								<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
-								<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
-								<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
-								<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
-							</svg>
-							<div class="half">
-								<span class="chip">{frame.c1.a}</span>
-								<strong class="score-pill">{frame.c1.sa}</strong>
-							</div>
-							<div class="half">
-								<span class="chip">{frame.c1.b}</span>
-								<strong class="score-pill">{frame.c1.sb}</strong>
-							</div>
-						</div>
-					</div>
+		<div class="stage-grid">
+			{#key activeMode}
+				<div
+					class="stage-panel"
+					in:fly={{
+						x: prefersReducedMotion ? 0 : modeDirection * 22,
+						duration: prefersReducedMotion ? 0 : 420,
+						easing: cubicOut
+					}}
+					out:fade={{ duration: prefersReducedMotion ? 0 : 220 }}
+				>
+					{#if activeMode === 'americano'}
+						{@const frame = AMERICANO_BEATS[beatIndex]}
+						{@const showScores = subPhase >= 1}
+						{@const showDeltas = subPhase >= 2 && beatIndex > 0}
+						{@const showWinner = subPhase >= 2 && beatIndex === 3}
+						{#key `am-${beatIndex}`}
+							<div class="courts-grid" class:beat-enter={!prefersReducedMotion}>
+								<div class="court-panel">
+									<div class="court-meta">
+										<span class="court-label">Court 1</span>
+										<span class="court-status" class:done={showScores}>
+											{#if showScores}
+												<CheckIcon size={11} aria-hidden="true" />
+												{frame.c1.state}
+											{:else}
+												In play
+											{/if}
+										</span>
+									</div>
+									<div class="mini-court">
+										<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
+											<rect width="400" height="200" rx="6" fill="#173e84" />
+											<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
+											<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
+											<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
+											<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
+										</svg>
+										<div class="half" class:winning-half={showScores && frame.c1.sa > frame.c1.sb}>
+											<span class="chip">{frame.c1.a}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? frame.c1.sa : '–'}
+											</strong>
+										</div>
+										<div class="half" class:winning-half={showScores && frame.c1.sb > frame.c1.sa}>
+											<span class="chip">{frame.c1.b}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? frame.c1.sb : '–'}
+											</strong>
+										</div>
+									</div>
+								</div>
 
-					<div class="court-panel">
-						<div class="court-meta">
-							<span class="court-label">Court 2</span>
-							<span class="court-status done">
-								<CheckIcon size={11} aria-hidden="true" />
-								{frame.c2.state}
-							</span>
-						</div>
-						<div class="mini-court">
-							<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
-								<rect width="400" height="200" rx="6" fill="#173e84" />
-								<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
-								<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
-								<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
-								<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
-							</svg>
-							<div class="half">
-								<span class="chip">{frame.c2.a}</span>
-								<strong class="score-pill">{frame.c2.sa}</strong>
+								<div class="court-panel">
+									<div class="court-meta">
+										<span class="court-label">Court 2</span>
+										<span class="court-status" class:done={showScores}>
+											{#if showScores}
+												<CheckIcon size={11} aria-hidden="true" />
+												{frame.c2.state}
+											{:else}
+												In play
+											{/if}
+										</span>
+									</div>
+									<div class="mini-court">
+										<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
+											<rect width="400" height="200" rx="6" fill="#173e84" />
+											<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
+											<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
+											<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
+											<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
+										</svg>
+										<div class="half" class:winning-half={showScores && frame.c2.sa > frame.c2.sb}>
+											<span class="chip">{frame.c2.a}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? frame.c2.sa : '–'}
+											</strong>
+										</div>
+										<div class="half" class:winning-half={showScores && frame.c2.sb > frame.c2.sa}>
+											<span class="chip">{frame.c2.b}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? frame.c2.sb : '–'}
+											</strong>
+										</div>
+									</div>
+								</div>
 							</div>
-							<div class="half">
-								<span class="chip">{frame.c2.b}</span>
-								<strong class="score-pill">{frame.c2.sb}</strong>
+						{/key}
+
+						<div class="mini-standings" aria-label="Sample live standings">
+							<div class="standings-header">
+								<span>Live standings</span>
+								<span>Pts</span>
+							</div>
+							{#each americanoRows as row, i (row.id)}
+								<div
+									class="standing-row"
+									class:champion-row={showWinner && row.winner}
+									animate:flip={{ duration: prefersReducedMotion ? 0 : 650, easing: cubicOut }}
+								>
+									<span class="standing-rank">{i + 1}</span>
+									<span class="standing-name">
+										<span class="name-text">{row.name}</span>
+										{#if showDeltas && row.delta > 0}
+											<svg class="rank-tri up" class:tri-fade={!prefersReducedMotion} viewBox="0 0 8 7" width="8" height="7" aria-label="Moved up">
+												<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
+											</svg>
+										{:else if showDeltas && row.delta < 0}
+											<svg class="rank-tri down" class:tri-fade={!prefersReducedMotion} viewBox="0 0 8 7" width="8" height="7" aria-label="Moved down">
+												<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
+											</svg>
+										{/if}
+										{#if showWinner && row.winner}
+											<span class="winner-badge">
+												<TrophyIcon size={10} aria-hidden="true" />
+												Winner
+											</span>
+										{/if}
+									</span>
+									<span class="standing-matches">{row.played} played</span>
+									<strong class="standing-pts">{row.pts}</strong>
+								</div>
+							{/each}
+						</div>
+					{:else if activeMode === 'bracket'}
+						{@const sfScored = beatIndex >= 1 || subPhase >= 1}
+						{@const sfDecided = beatIndex > 1 || (beatIndex === 1 && subPhase >= 1)}
+						{@const finalistsSet = beatIndex >= 2 || (beatIndex === 1 && subPhase >= 2)}
+						{@const finalActive = beatIndex > 2 || (beatIndex === 2 && subPhase >= 1)}
+						{@const finalLocked = beatIndex === 3 && subPhase >= 1}
+						{@const champDecided = beatIndex === 3 && subPhase >= 2}
+						<div class="bracket-stage" class:beat-enter={!prefersReducedMotion && beatIndex === 0 && subPhase === 0} aria-label="Playoff bracket progression">
+							<div class="bracket-col">
+								<span class="bracket-col-title">Semifinals</span>
+
+								<div class="bracket-match" class:dimmed-card={beatIndex >= 2}>
+									<div class="bracket-slot" class:winner-slot={sfDecided}>
+										<span class="seed">A1</span>
+										<span class="team">Alex / Mika</span>
+										<strong class="b-score" class:score-pop={sfScored && !prefersReducedMotion}>
+											{sfDecided ? '16' : sfScored ? '11' : '–'}
+										</strong>
+									</div>
+									<div class="bracket-slot" class:eliminated={sfDecided}>
+										<span class="seed">B2</span>
+										<span class="team">Sam / Noor</span>
+										<strong class="b-score" class:score-pop={sfScored && !prefersReducedMotion}>
+											{sfDecided ? '8' : sfScored ? '7' : '–'}
+										</strong>
+									</div>
+								</div>
+
+								<div class="bracket-match" class:dimmed-card={beatIndex >= 2}>
+									<div class="bracket-slot" class:eliminated={sfDecided}>
+										<span class="seed">B1</span>
+										<span class="team">Camilla / Erica</span>
+										<strong class="b-score" class:score-pop={sfScored && !prefersReducedMotion}>
+											{sfDecided ? '10' : sfScored ? '9' : '–'}
+										</strong>
+									</div>
+									<div class="bracket-slot" class:winner-slot={sfDecided}>
+										<span class="seed">A2</span>
+										<span class="team">Jonas / Lotta</span>
+										<strong class="b-score" class:score-pop={sfScored && !prefersReducedMotion}>
+											{sfDecided ? '14' : sfScored ? '10' : '–'}
+										</strong>
+									</div>
+								</div>
+							</div>
+
+							<div class="bracket-col center">
+								<span class="bracket-col-title">Final</span>
+								<div class="bracket-match" class:active-match={beatIndex === 2} class:final-locked={finalLocked}>
+									<div class="bracket-slot" class:winner-slot={finalLocked}>
+										<span class="seed">SF1</span>
+										<span class="team" class:tbd={!finalistsSet}>
+											{finalistsSet ? 'Alex / Mika' : 'Winner SF1'}
+										</span>
+										{#if finalActive}
+											<strong class="b-score" class:score-pop={!prefersReducedMotion}>
+												{finalLocked ? '15' : '13'}
+											</strong>
+										{/if}
+									</div>
+									<div class="bracket-slot" class:eliminated={finalLocked}>
+										<span class="seed">SF2</span>
+										<span class="team" class:tbd={!finalistsSet}>
+											{finalistsSet ? 'Jonas / Lotta' : 'Winner SF2'}
+										</span>
+										{#if finalActive}
+											<strong class="b-score" class:score-pop={!prefersReducedMotion}>
+												{finalLocked ? '9' : '11'}
+											</strong>
+										{/if}
+									</div>
+								</div>
+							</div>
+
+							<div class="bracket-col center">
+								<span class="bracket-col-title">Champion</span>
+								<div class="champion-box" class:crowned={champDecided}>
+									<TrophyIcon size={18} class="champ-icon" aria-hidden="true" />
+									<strong class="champ-name">
+										{champDecided ? 'Alex / Mika' : 'TBD'}
+									</strong>
+									<span class="champ-sub">
+										{champDecided ? '15 – 9 · Champion' : finalistsSet ? 'Finalists set' : 'Semis in play'}
+									</span>
+								</div>
 							</div>
 						</div>
-					</div>
+					{:else if activeMode === 'winners-court'}
+						{@const isShift = beatIndex === 1}
+						{@const isSplit = beatIndex >= 2}
+						{@const finalWc = beatIndex === 3}
+						{@const showWcScores = beatIndex === 1 || subPhase >= 1}
+						{@const showMovement = (isShift && subPhase >= 1) || (finalWc && subPhase >= 2)}
+						{#key `wc-${beatIndex}`}
+							<div class="wc-ladder" class:beat-enter={!prefersReducedMotion && (beatIndex === 0 || beatIndex === 2)} aria-label="Winners Court ladder progression">
+								<div class="wc-court-card top-court" class:highlighted={finalWc && subPhase >= 2}>
+									<div class="wc-court-head">
+										<span class="wc-title">Court 1 · Top Court</span>
+										<span class="wc-state">
+											{finalWc ? 'Hold Court 1' : isSplit ? 'Split partners' : 'Round 1'}
+										</span>
+									</div>
+									<div class="wc-teams">
+										<div class="wc-pair" class:winner-pair={showWcScores && (finalWc || beatIndex === 0)}>
+											<span>{isSplit ? 'Alex & Camilla' : 'Alex & Mika'}</span>
+											<strong class:score-pop={showWcScores && !prefersReducedMotion}>
+												{!showWcScores ? '–' : isShift ? '14' : isSplit ? (finalWc ? '14' : '11') : '14'}
+											</strong>
+										</div>
+										<span class="wc-vs">vs</span>
+										<div class="wc-pair" class:moving-down={showMovement && isShift}>
+											<span>{isSplit ? 'Mika & Erica' : 'Sam & Noor'}</span>
+											<strong class:score-pop={showWcScores && !prefersReducedMotion}>
+												{!showWcScores ? '–' : isShift ? '10' : isSplit ? (finalWc ? '10' : '9') : '10'}
+											</strong>
+											{#if showMovement && isShift}
+												<svg class="rank-tri down" class:tri-fade={!prefersReducedMotion} viewBox="0 0 8 7" width="8" height="7" aria-label="Drops to Court 2">
+													<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
+												</svg>
+											{/if}
+										</div>
+									</div>
+								</div>
+
+								<div class="wc-swap-bar" class:active-swap={showMovement && isShift}>
+									<span class="swap-up">
+										<svg class="rank-tri up" viewBox="0 0 8 7" width="8" height="7" aria-hidden="true">
+											<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
+										</svg>
+										{isShift ? 'Camilla & Erica promote' : finalWc ? 'Sam & Jonas promote next' : 'Winners step up to Court 1'}
+									</span>
+									<span class="swap-down">
+										<svg class="rank-tri down" viewBox="0 0 8 7" width="8" height="7" aria-hidden="true">
+											<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
+										</svg>
+										{isShift ? 'Sam & Noor drop to Court 2' : 'Losers step down'}
+									</span>
+								</div>
+
+								<div class="wc-court-card">
+									<div class="wc-court-head">
+										<span class="wc-title">Court 2</span>
+										<span class="wc-state">{finalWc ? 'Next up' : isSplit ? 'Split partners' : 'Round 1'}</span>
+									</div>
+									<div class="wc-teams">
+										<div class="wc-pair" class:moving-up={showMovement && isShift} class:winner-pair={showWcScores && finalWc}>
+											<span>{isSplit ? 'Sam & Jonas' : 'Camilla & Erica'}</span>
+											<strong class:score-pop={showWcScores && !prefersReducedMotion}>
+												{!showWcScores ? '–' : isShift ? '15' : isSplit ? (finalWc ? '13' : '10') : '15'}
+											</strong>
+											{#if showMovement}
+												<svg class="rank-tri up" class:tri-fade={!prefersReducedMotion} viewBox="0 0 8 7" width="8" height="7" aria-label="Promotes to Court 1">
+													<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
+												</svg>
+											{/if}
+										</div>
+										<span class="wc-vs">vs</span>
+										<div class="wc-pair">
+											<span>{isSplit ? 'Noor & Lotta' : 'Jonas & Lotta'}</span>
+											<strong class:score-pop={showWcScores && !prefersReducedMotion}>
+												{!showWcScores ? '–' : isShift ? '9' : isSplit ? (finalWc ? '11' : '8') : '9'}
+											</strong>
+										</div>
+									</div>
+								</div>
+							</div>
+						{/key}
+					{:else}
+						{@const mFrame = MEXICANO_BEATS[beatIndex]}
+						{@const showScores = mFrame.c1.sa !== null && subPhase >= 1}
+						{@const showDeltas = subPhase >= 2 && beatIndex > 0}
+						{@const showLeader = subPhase >= 2 && beatIndex === 3}
+						{#key `mx-${beatIndex}`}
+							<div class="courts-grid" class:beat-enter={!prefersReducedMotion}>
+								<div class="court-panel">
+									<div class="court-meta">
+										<span class="court-label">{mFrame.c1Title}</span>
+										<span class="court-status" class:done={showScores}>
+											{mFrame.c1.sa === null ? 'Next up' : showScores ? 'Scored' : 'In play'}
+										</span>
+									</div>
+									<div class="mini-court">
+										<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
+											<rect width="400" height="200" rx="6" fill="#173e84" />
+											<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
+											<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
+											<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
+											<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
+										</svg>
+										<div class="half" class:winning-half={showScores && mFrame.c1.sa !== null && mFrame.c1.sb !== null && mFrame.c1.sa > mFrame.c1.sb}>
+											<span class="chip">{mFrame.c1.a}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? mFrame.c1.sa : '–'}
+											</strong>
+										</div>
+										<div class="half" class:winning-half={showScores && mFrame.c1.sa !== null && mFrame.c1.sb !== null && mFrame.c1.sb > mFrame.c1.sa}>
+											<span class="chip">{mFrame.c1.b}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? mFrame.c1.sb : '–'}
+											</strong>
+										</div>
+									</div>
+								</div>
+
+								<div class="court-panel">
+									<div class="court-meta">
+										<span class="court-label">{mFrame.c2Title}</span>
+										<span class="court-status" class:done={showScores}>
+											{mFrame.c2.sa === null ? 'Next up' : showScores ? 'Scored' : 'In play'}
+										</span>
+									</div>
+									<div class="mini-court">
+										<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
+											<rect width="400" height="200" rx="6" fill="#173e84" />
+											<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
+											<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
+											<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
+											<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
+										</svg>
+										<div class="half" class:winning-half={showScores && mFrame.c2.sa !== null && mFrame.c2.sb !== null && mFrame.c2.sa > mFrame.c2.sb}>
+											<span class="chip">{mFrame.c2.a}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? mFrame.c2.sa : '–'}
+											</strong>
+										</div>
+										<div class="half" class:winning-half={showScores && mFrame.c2.sa !== null && mFrame.c2.sb !== null && mFrame.c2.sb > mFrame.c2.sa}>
+											<span class="chip">{mFrame.c2.b}</span>
+											<strong class="score-pill" class:score-pop={showScores && !prefersReducedMotion} class:score-pending={!showScores}>
+												{showScores ? mFrame.c2.sb : '–'}
+											</strong>
+										</div>
+									</div>
+								</div>
+							</div>
+						{/key}
+
+						<div class="mini-standings" aria-label="Sample live standings">
+							<div class="standings-header">
+								<span>Live standings</span>
+								<span>Pts</span>
+							</div>
+							{#each mexicanoRows as row, i (row.id)}
+								<div
+									class="standing-row"
+									class:champion-row={showLeader && row.winner}
+									animate:flip={{ duration: prefersReducedMotion ? 0 : 650, easing: cubicOut }}
+								>
+									<span class="standing-rank">{i + 1}</span>
+									<span class="standing-name">
+										<span class="name-text">{row.name}</span>
+										{#if showDeltas && row.delta > 0}
+											<svg class="rank-tri up" class:tri-fade={!prefersReducedMotion} viewBox="0 0 8 7" width="8" height="7" aria-label="Moved up">
+												<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
+											</svg>
+										{:else if showDeltas && row.delta < 0}
+											<svg class="rank-tri down" class:tri-fade={!prefersReducedMotion} viewBox="0 0 8 7" width="8" height="7" aria-label="Moved down">
+												<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
+											</svg>
+										{/if}
+										{#if showLeader && row.winner}
+											<span class="winner-badge">
+												<TrophyIcon size={10} aria-hidden="true" />
+												Leader
+											</span>
+										{/if}
+									</span>
+									<span class="standing-matches">{row.played} played</span>
+									<strong class="standing-pts">{row.pts}</strong>
+								</div>
+							{/each}
+						</div>
+					{/if}
 				</div>
-
-				<div class="mini-standings" aria-label="Sample live standings">
-					<div class="standings-header">
-						<span>Live standings</span>
-						<span>Pts</span>
-					</div>
-					{#each frame.rows as row, i (row.id)}
-						<div
-							class="standing-row"
-							class:champion-row={row.winner}
-							animate:flip={{ duration: prefersReducedMotion ? 0 : 360, easing: cubicOut }}
-						>
-							<span class="standing-rank">{i + 1}</span>
-							<span class="standing-name">
-								<span class="name-text">{row.name}</span>
-								{#if row.delta > 0}
-									<svg class="rank-tri up" viewBox="0 0 8 7" width="8" height="7" aria-label="Moved up">
-										<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
-									</svg>
-								{:else if row.delta < 0}
-									<svg class="rank-tri down" viewBox="0 0 8 7" width="8" height="7" aria-label="Moved down">
-										<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
-									</svg>
-								{/if}
-								{#if row.winner}
-									<span class="winner-badge">Winner</span>
-								{/if}
-							</span>
-							<span class="standing-matches">{row.played} played</span>
-							<strong class="standing-pts">{row.pts}</strong>
-						</div>
-					{/each}
-				</div>
-			{:else if activeMode === 'bracket'}
-				{@const sfDecided = beatIndex >= 1}
-				{@const finalActive = beatIndex >= 2}
-				{@const champDecided = beatIndex === 3}
-				<div class="bracket-stage" aria-label="Playoff bracket progression">
-					<div class="bracket-col">
-						<span class="bracket-col-title">Semifinals</span>
-
-						<div class="bracket-match" class:dimmed-card={beatIndex >= 2}>
-							<div class="bracket-slot" class:winner-slot={sfDecided}>
-								<span class="seed">A1</span>
-								<span class="team">Alex / Mika</span>
-								<strong class="b-score">{sfDecided ? '16' : '11'}</strong>
-							</div>
-							<div class="bracket-slot" class:eliminated={sfDecided}>
-								<span class="seed">B2</span>
-								<span class="team">Sam / Noor</span>
-								<strong class="b-score">{sfDecided ? '8' : '7'}</strong>
-							</div>
-						</div>
-
-						<div class="bracket-match" class:dimmed-card={beatIndex >= 2}>
-							<div class="bracket-slot" class:eliminated={sfDecided}>
-								<span class="seed">B1</span>
-								<span class="team">Camilla / Erica</span>
-								<strong class="b-score">{sfDecided ? '10' : '9'}</strong>
-							</div>
-							<div class="bracket-slot" class:winner-slot={sfDecided}>
-								<span class="seed">A2</span>
-								<span class="team">Jonas / Lotta</span>
-								<strong class="b-score">{sfDecided ? '14' : '10'}</strong>
-							</div>
-						</div>
-					</div>
-
-					<div class="bracket-col center">
-						<span class="bracket-col-title">Final</span>
-						<div class="bracket-match" class:active-match={beatIndex === 2} class:final-locked={champDecided}>
-							<div class="bracket-slot" class:winner-slot={champDecided}>
-								<span class="seed">SF1</span>
-								<span class="team" class:tbd={!sfDecided}>
-									{sfDecided ? 'Alex / Mika' : 'Winner SF1'}
-								</span>
-								{#if finalActive}
-									<strong class="b-score">{champDecided ? '15' : '13'}</strong>
-								{/if}
-							</div>
-							<div class="bracket-slot" class:eliminated={champDecided}>
-								<span class="seed">SF2</span>
-								<span class="team" class:tbd={!sfDecided}>
-									{sfDecided ? 'Jonas / Lotta' : 'Winner SF2'}
-								</span>
-								{#if finalActive}
-									<strong class="b-score">{champDecided ? '9' : '11'}</strong>
-								{/if}
-							</div>
-						</div>
-					</div>
-
-					<div class="bracket-col center">
-						<span class="bracket-col-title">Champion</span>
-						<div class="champion-box" class:crowned={champDecided}>
-							<TrophyIcon size={16} class="champ-icon" aria-hidden="true" />
-							<strong class="champ-name">
-								{champDecided ? 'Alex / Mika' : 'TBD'}
-							</strong>
-							<span class="champ-sub">
-								{champDecided ? '15 – 9 · Final' : sfDecided ? 'Finalists set' : 'Semis in play'}
-							</span>
-						</div>
-					</div>
-				</div>
-			{:else if activeMode === 'winners-court'}
-				{@const isShift = beatIndex === 1}
-				{@const isSplit = beatIndex >= 2}
-				{@const finalWc = beatIndex === 3}
-				<div class="wc-ladder" aria-label="Winners Court ladder progression">
-					<div class="wc-court-card top-court" class:highlighted={finalWc}>
-						<div class="wc-court-head">
-							<span class="wc-title">Court 1 · Top Court</span>
-							<span class="wc-state">
-								{finalWc ? 'Hold Court 1' : isSplit ? 'Split partners' : 'Round 1'}
-							</span>
-						</div>
-						<div class="wc-teams">
-							<div class="wc-pair" class:winner-pair={finalWc || beatIndex === 0}>
-								<span>{isSplit ? 'Alex & Camilla' : 'Alex & Mika'}</span>
-								<strong>{isShift ? '14' : isSplit ? (finalWc ? '14' : '11') : '14'}</strong>
-							</div>
-							<span class="wc-vs">vs</span>
-							<div class="wc-pair" class:moving-down={isShift}>
-								<span>{isSplit ? 'Mika & Erica' : 'Sam & Noor'}</span>
-								<strong>{isShift ? '10' : isSplit ? (finalWc ? '10' : '9') : '10'}</strong>
-								{#if isShift}
-									<svg class="rank-tri down" viewBox="0 0 8 7" width="8" height="7" aria-label="Drops to Court 2">
-										<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
-									</svg>
-								{/if}
-							</div>
-						</div>
-					</div>
-
-					<div class="wc-swap-bar" class:active-swap={isShift}>
-						<span class="swap-up">
-							<svg class="rank-tri up" viewBox="0 0 8 7" width="8" height="7" aria-hidden="true">
-								<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
-							</svg>
-							{isShift ? 'Camilla & Erica promote' : finalWc ? 'Sam & Jonas promote next' : 'Winners step up to Court 1'}
-						</span>
-						<span class="swap-down">
-							<svg class="rank-tri down" viewBox="0 0 8 7" width="8" height="7" aria-hidden="true">
-								<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
-							</svg>
-							{isShift ? 'Sam & Noor drop to Court 2' : 'Losers step down'}
-						</span>
-					</div>
-
-					<div class="wc-court-card">
-						<div class="wc-court-head">
-							<span class="wc-title">Court 2</span>
-							<span class="wc-state">{finalWc ? 'Next up' : isSplit ? 'Split partners' : 'Round 1'}</span>
-						</div>
-						<div class="wc-teams">
-							<div class="wc-pair" class:moving-up={isShift} class:winner-pair={finalWc}>
-								<span>{isSplit ? 'Sam & Jonas' : 'Camilla & Erica'}</span>
-								<strong>{isShift ? '15' : isSplit ? (finalWc ? '13' : '10') : '15'}</strong>
-								{#if isShift || finalWc}
-									<svg class="rank-tri up" viewBox="0 0 8 7" width="8" height="7" aria-label="Promotes to Court 1">
-										<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
-									</svg>
-								{/if}
-							</div>
-							<span class="wc-vs">vs</span>
-							<div class="wc-pair">
-								<span>{isSplit ? 'Noor & Lotta' : 'Jonas & Lotta'}</span>
-								<strong>{isShift ? '9' : isSplit ? (finalWc ? '11' : '8') : '9'}</strong>
-							</div>
-						</div>
-					</div>
-				</div>
-			{:else}
-				{@const mFrame = MEXICANO_BEATS[beatIndex]}
-				<div class="courts-grid">
-					<div class="court-panel">
-						<div class="court-meta">
-							<span class="court-label">{mFrame.c1Title}</span>
-							<span class="court-status done">
-								{mFrame.c1.sa === null ? 'Next up' : 'Scored'}
-							</span>
-						</div>
-						<div class="mini-court">
-							<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
-								<rect width="400" height="200" rx="6" fill="#173e84" />
-								<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
-								<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
-								<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
-								<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
-							</svg>
-							<div class="half">
-								<span class="chip">{mFrame.c1.a}</span>
-								<strong class="score-pill">{mFrame.c1.sa ?? '–'}</strong>
-							</div>
-							<div class="half">
-								<span class="chip">{mFrame.c1.b}</span>
-								<strong class="score-pill">{mFrame.c1.sb ?? '–'}</strong>
-							</div>
-						</div>
-					</div>
-
-					<div class="court-panel">
-						<div class="court-meta">
-							<span class="court-label">{mFrame.c2Title}</span>
-							<span class="court-status done">
-								{mFrame.c2.sa === null ? 'Next up' : 'Scored'}
-							</span>
-						</div>
-						<div class="mini-court">
-							<svg aria-hidden="true" focusable="false" viewBox="0 0 400 200" preserveAspectRatio="none">
-								<rect width="400" height="200" rx="6" fill="#173e84" />
-								<rect x="8" y="8" width="384" height="184" fill="#20539a" stroke="#c0dbf1" stroke-width="2" />
-								<path d="M66 8v184m268-184v184M66 100h268" fill="none" stroke="#d0e5f7" stroke-width="1.5" />
-								<path d="M200 5v190" stroke="#112b50" stroke-width="5" />
-								<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
-							</svg>
-							<div class="half">
-								<span class="chip">{mFrame.c2.a}</span>
-								<strong class="score-pill">{mFrame.c2.sa ?? '–'}</strong>
-							</div>
-							<div class="half">
-								<span class="chip">{mFrame.c2.b}</span>
-								<strong class="score-pill">{mFrame.c2.sb ?? '–'}</strong>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<div class="mini-standings" aria-label="Sample live standings">
-					<div class="standings-header">
-						<span>Live standings</span>
-						<span>Pts</span>
-					</div>
-					{#each mFrame.rows as row, i (row.id)}
-						<div
-							class="standing-row"
-							class:champion-row={row.winner}
-							animate:flip={{ duration: prefersReducedMotion ? 0 : 360, easing: cubicOut }}
-						>
-							<span class="standing-rank">{i + 1}</span>
-							<span class="standing-name">
-								<span class="name-text">{row.name}</span>
-								{#if row.delta > 0}
-									<svg class="rank-tri up" viewBox="0 0 8 7" width="8" height="7" aria-label="Moved up">
-										<polygon points="4,0.5 7.5,6.5 0.5,6.5" fill="currentColor" />
-									</svg>
-								{:else if row.delta < 0}
-									<svg class="rank-tri down" viewBox="0 0 8 7" width="8" height="7" aria-label="Moved down">
-										<polygon points="4,6.5 7.5,0.5 0.5,0.5" fill="currentColor" />
-									</svg>
-								{/if}
-								{#if row.winner}
-									<span class="winner-badge">Leader</span>
-								{/if}
-							</span>
-							<span class="standing-matches">{row.played} played</span>
-							<strong class="standing-pts">{row.pts}</strong>
-						</div>
-					{/each}
-				</div>
-			{/if}
+			{/key}
 		</div>
 
 		<div class="story-footer">
 			<p class="story-caption">{stageCaption}</p>
 			<div class="step-scrubber" role="group" aria-label={`${activeModeDef.label} story steps`}>
 				{#each activeModeDef.steps as stepLabel, idx (stepLabel)}
+					{@const isActive = beatIndex === idx}
+					{@const isDone = idx < beatIndex}
 					<button
 						type="button"
 						class="step-btn"
-						class:active={beatIndex === idx}
-						class:done={idx < beatIndex}
-						aria-pressed={beatIndex === idx}
+						class:active={isActive}
+						class:done={isDone}
+						class:solid-fill={isActive && (solidActiveStep || prefersReducedMotion)}
+						aria-pressed={isActive}
 						onclick={() => jumpToBeat(idx as BeatIndex)}
 					>
-						{stepLabel}
+						{#if isActive}
+							{#key `${activeMode}-${beatIndex}-${fillEpoch}`}
+								<span
+									class="step-fill"
+									class:paused={!isPlaying && !solidActiveStep}
+									style:--beat-duration={`${currentBeatDuration}ms`}
+									aria-hidden="true"
+								></span>
+							{/key}
+						{/if}
+						<span class="step-label">{stepLabel}</span>
 					</button>
 				{/each}
 			</div>
@@ -786,9 +1005,27 @@
 	}
 
 	.console-tabs {
+		position: relative;
 		display: flex;
 		align-items: stretch;
 		gap: 0.2rem;
+	}
+
+	.console-tab-indicator {
+		position: absolute;
+		bottom: 0;
+		left: 0;
+		height: 2.5px;
+		border-radius: 999px;
+		background: var(--primary);
+		pointer-events: none;
+		will-change: transform, width;
+	}
+
+	.console-tab-indicator.animated {
+		transition:
+			transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
+			width 360ms cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
 	.console-tab {
@@ -816,7 +1053,7 @@
 		color: var(--foreground);
 	}
 
-	.console-tab[aria-selected='true']::after {
+	.console-tab.fallback-underline::after {
 		content: '';
 		position: absolute;
 		inset: auto 0.45rem 0;
@@ -828,14 +1065,79 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.85rem;
+		min-width: 0;
+	}
+
+	.stage-grid {
+		display: grid;
+		min-width: 0;
+		overflow-x: clip;
+	}
+
+	@media (min-width: 520px) {
+		.stage-grid {
+			min-height: 20.5rem;
+		}
 	}
 
 	.stage-panel {
+		grid-area: 1 / 1;
 		display: flex;
 		flex-direction: column;
 		justify-content: space-between;
 		gap: 0.85rem;
+		min-width: 0;
 		min-height: 19.5rem;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.beat-enter {
+			animation: beat-glide 450ms cubic-bezier(0.16, 1, 0.3, 1) both;
+		}
+
+		.score-pop {
+			animation: score-pop 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+		}
+
+		.tri-fade {
+			animation: tri-fade-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+		}
+	}
+
+	@keyframes beat-glide {
+		from {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	@keyframes score-pop {
+		0% {
+			opacity: 0.45;
+			transform: scale(0.84);
+		}
+		65% {
+			transform: scale(1.06);
+		}
+		100% {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+
+	@keyframes tri-fade-in {
+		from {
+			opacity: 0;
+			transform: translateY(3px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
 	}
 
 	/* Mini courts */
@@ -932,6 +1234,11 @@
 		white-space: nowrap;
 	}
 
+	.half.winning-half .chip {
+		background: rgba(16, 42, 99, 0.94);
+		box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55);
+	}
+
 	.score-pill {
 		min-width: 1.95rem;
 		padding: 0.14rem 0.48rem;
@@ -943,6 +1250,11 @@
 		font-weight: 700;
 		line-height: 1.1;
 		font-variant-numeric: tabular-nums;
+	}
+
+	.score-pill.score-pending {
+		background: rgba(255, 255, 255, 0.84);
+		color: #38507d;
 	}
 
 	/* Standings with subtle rank triangles */
@@ -1024,11 +1336,14 @@
 	}
 
 	.winner-badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
 		font-size: 0.66rem;
 		font-weight: 700;
-		padding: 0.08rem 0.42rem;
+		padding: 0.08rem 0.45rem;
 		border-radius: 999px;
-		background: color-mix(in srgb, var(--primary) 16%, transparent);
+		background: color-mix(in srgb, var(--primary) 18%, transparent);
 		color: var(--accent-ink);
 		flex-shrink: 0;
 	}
@@ -1170,7 +1485,8 @@
 
 	.champion-box.crowned {
 		border-color: var(--primary);
-		background: color-mix(in srgb, var(--primary) 14%, var(--card));
+		background: color-mix(in srgb, var(--primary) 16%, var(--card));
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
 	}
 
 	.champion-box :global(.champ-icon) {
@@ -1349,6 +1665,7 @@
 	}
 
 	.step-btn {
+		position: relative;
 		min-height: 2.1rem;
 		padding: 0.25rem 0.35rem;
 		border-radius: 0.4rem;
@@ -1359,7 +1676,6 @@
 		color: var(--muted-foreground);
 		white-space: nowrap;
 		overflow: hidden;
-		text-overflow: ellipsis;
 		cursor: pointer;
 		transition:
 			background-color 150ms ease,
@@ -1367,23 +1683,69 @@
 			border-color 150ms ease;
 	}
 
+	.step-label {
+		position: relative;
+		z-index: 1;
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.step-fill {
+		position: absolute;
+		inset: 0;
+		z-index: 0;
+		background: color-mix(in srgb, var(--primary) 16%, transparent);
+		border-bottom: 2.5px solid var(--primary);
+		transform-origin: left;
+		transform: scaleX(0);
+		pointer-events: none;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.step-fill {
+			animation: step-fill var(--beat-duration, 2200ms) linear forwards;
+		}
+
+		.step-fill.paused {
+			animation-play-state: paused;
+		}
+	}
+
+	.step-btn.solid-fill .step-fill {
+		animation: none;
+		transform: scaleX(1);
+	}
+
+	@keyframes step-fill {
+		from {
+			transform: scaleX(0);
+		}
+		to {
+			transform: scaleX(1);
+		}
+	}
+
 	.step-btn:hover {
 		color: var(--foreground);
 	}
 
 	.step-btn.done {
+		background: color-mix(in srgb, var(--primary) 9%, var(--background));
 		color: var(--foreground);
-		border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+		border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
 	}
 
 	.step-btn.active {
-		background: var(--primary);
-		border-color: var(--primary);
-		color: var(--primary-foreground);
+		border-color: color-mix(in srgb, var(--primary) 65%, var(--border));
+		color: var(--foreground);
+		font-weight: 700;
 	}
 
 	@media (prefers-reduced-motion: reduce) {
 		.console-tab,
+		.console-tab-indicator.animated,
 		.play-toggle,
 		.bracket-match,
 		.bracket-slot,
@@ -1392,6 +1754,11 @@
 		.wc-swap-bar,
 		.step-btn {
 			transition: none;
+		}
+
+		.step-fill {
+			animation: none;
+			transform: scaleX(1);
 		}
 	}
 </style>

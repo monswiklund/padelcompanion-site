@@ -7,9 +7,10 @@
 	interface Props {
 		title: string;
 		content: string;
+		compact?: boolean;
 	}
 
-	const { title, content }: Props = $props();
+	const { title, content, compact = false }: Props = $props();
 
 	let isOpen = $state(false);
 
@@ -42,10 +43,21 @@
 								{...tooltipProps}
 								{...dialogProps}
 								type="button"
-								class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-lg border border-border bg-foreground/5 font-display text-xs font-semibold text-muted-foreground transition-all hover:bg-foreground hover:text-background"
+								class={compact
+									? 'group -my-2 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-muted-foreground transition-colors hover:text-accent-ink'
+									: 'control-button control-secondary control-icon flex h-[44px] w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-lg border border-border bg-foreground/5 font-display text-xs font-semibold text-muted-foreground transition-all hover:bg-foreground hover:text-background'}
 								aria-label={`Help: ${title}`}
 							>
-								<Icons name="help" size={16} />
+								{#if compact}
+									<span
+										aria-hidden="true"
+										class="inline-flex h-5 w-5 items-center justify-center rounded-full border border-border bg-muted/70 font-sans text-[11px] leading-none font-bold text-muted-foreground transition-colors group-hover:border-accent/50 group-hover:bg-accent/10 group-hover:text-accent-ink"
+									>
+										?
+									</span>
+								{:else}
+									<Icons name="help" size={16} />
+								{/if}
 							</button>
 						{/snippet}
 					</Dialog.Trigger>

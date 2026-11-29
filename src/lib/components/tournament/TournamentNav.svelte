@@ -1,4 +1,10 @@
+<script module lang="ts">
+	// Persists the active pill geometry across route transitions so the slider glides between pages.
+	let lastPillRect: { left: number; width: number } | null = null;
+</script>
+
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import { showToast } from '$lib/shared/utils';
@@ -51,12 +57,93 @@
 	const isGeneratorRoute = $derived(pathname === '/tournament/generator/');
 	const isMexicanoFormat = $derived(ts.format === 'mexicano' || ts.format === 'teamMexicano');
 
-	function isModeActive(key: ModeKey): boolean {
+	const activeKey = $derived.by((): ModeKey | null => {
 		if (isGeneratorRoute) {
-			return key === 'mexicano' ? isMexicanoFormat : key === 'americano' ? !isMexicanoFormat : false;
+			return isMexicanoFormat ? 'mexicano' : 'americano';
 		}
-		const target = modes.find((m) => m.key === key);
-		return target ? pathname === target.path : false;
+		const target = modes.find((m) => m.path === pathname);
+		return target ? target.key : null;
+	});
+
+	const pillElements = $state<Record<string, HTMLAnchorElement | null>>({});
+	let sliderRect = $state<{ left: number; width: number } | null>(lastPillRect);
+	let sliderAnimated = $state(false);
+	let prefersReducedMotion = $state(false);
+	let isMounted = $state(false);
+
+	function measureActivePill(): { left: number; width: number } | null {
+		if (!activeKey) return null;
+		const el = pillElements[activeKey];
+		if (!el) return null;
+		return { left: el.offsetLeft, width: el.offsetWidth };
+	}
+
+	$effect(() => {
+		const key = activeKey;
+		if (!isMounted) return;
+		const next = measureActivePill();
+		sliderAnimated = !prefersReducedMotion;
+		sliderRect = next;
+		lastPillRect = next;
+		if (key) {
+			pillElements[key]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		}
+	});
+
+	onMount(() => {
+		prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const next = measureActivePill();
+		const hadPreviousRect = lastPillRect !== null;
+
+		let raf1 = 0;
+		let raf2 = 0;
+
+		if (
+			hadPreviousRect &&
+			next &&
+			!prefersReducedMotion &&
+			(lastPillRect!.left !== next.left || lastPillRect!.width !== next.width)
+		) {
+			// Wait for the previous pill geometry to paint on frame 1 before sliding to the new route's pill.
+			raf1 = window.requestAnimationFrame(() => {
+				sliderAnimated = true;
+				raf2 = window.requestAnimationFrame(() => {
+					sliderRect = next;
+					lastPillRect = next;
+					isMounted = true;
+				});
+			});
+		} else {
+			sliderAnimated = false;
+			sliderRect = next;
+			lastPillRect = next;
+			raf1 = window.requestAnimationFrame(() => {
+				sliderAnimated = !prefersReducedMotion;
+				isMounted = true;
+			});
+		}
+
+		if (activeKey) {
+			pillElements[activeKey]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		}
+
+		const handleResize = () => {
+			sliderAnimated = false;
+			const updated = measureActivePill();
+			sliderRect = updated;
+			lastPillRect = updated;
+		};
+		window.addEventListener('resize', handleResize);
+
+		return () => {
+			window.cancelAnimationFrame(raf1);
+			window.cancelAnimationFrame(raf2);
+			window.removeEventListener('resize', handleResize);
+		};
+	});
+
+	function isModeActive(key: ModeKey): boolean {
+		return activeKey === key;
 	}
 
 	function isAutoTitle(name: string): boolean {
@@ -119,14 +206,25 @@
 
 		<div class="mode-scroll">
 			<div class="mode-track">
+				{#if sliderRect}
+					<span
+						class="mode-slider"
+						class:animated={sliderAnimated && !prefersReducedMotion}
+						style:transform={`translateX(${sliderRect.left}px)`}
+						style:width={`${sliderRect.width}px`}
+						aria-hidden="true"
+					></span>
+				{/if}
 				{#each modes as mode (mode.key)}
 					{@const active = isModeActive(mode.key)}
 					<a
+						bind:this={pillElements[mode.key]}
 						href={mode.href}
 						aria-current={active ? 'page' : undefined}
 						onclick={(e) => handleModeClick(e, mode.key)}
 						class="mode-pill"
 						class:active
+						class:fallback-pill={active && !sliderRect}
 					>
 						{#if mode.key === 'americano'}
 							<ShuffleIcon size={14} aria-hidden="true" />
@@ -199,6 +297,7 @@
 	}
 
 	.mode-track {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;
@@ -208,7 +307,29 @@
 		background: var(--background);
 	}
 
+	.mode-slider {
+		position: absolute;
+		top: 0.2rem;
+		bottom: 0.2rem;
+		left: 0;
+		z-index: 0;
+		border-radius: 0.45rem;
+		background: var(--card);
+		border: 1px solid color-mix(in srgb, var(--primary) 42%, var(--border));
+		box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
+		pointer-events: none;
+		will-change: transform, width;
+	}
+
+	.mode-slider.animated {
+		transition:
+			transform 380ms cubic-bezier(0.16, 1, 0.3, 1),
+			width 380ms cubic-bezier(0.16, 1, 0.3, 1);
+	}
+
 	.mode-pill {
+		position: relative;
+		z-index: 1;
 		flex: none;
 		scroll-snap-align: start;
 		display: inline-flex;
@@ -222,10 +343,7 @@
 		font-weight: 600;
 		color: var(--muted-foreground);
 		white-space: nowrap;
-		transition:
-			background-color 150ms ease,
-			color 150ms ease,
-			border-color 150ms ease;
+		transition: color 150ms ease;
 	}
 
 	@media (min-width: 640px) {
@@ -241,10 +359,13 @@
 	}
 
 	.mode-pill.active {
-		background: var(--card);
-		border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
 		color: var(--foreground);
 		font-weight: 700;
+	}
+
+	.mode-pill.active.fallback-pill {
+		background: var(--card);
+		border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
 		box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
 	}
 
@@ -282,7 +403,8 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.mode-pill {
+		.mode-pill,
+		.mode-slider.animated {
 			transition: none;
 		}
 	}

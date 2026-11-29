@@ -5,6 +5,13 @@
 	import TournamentConfig from '$lib/components/tournament/TournamentConfig.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
 	import PreferredPartners from '$lib/components/tournament/PreferredPartners.svelte';
+	import HelpButton from '$lib/components/tournament/HelpButton.svelte';
+	import { HELP_FIXED_PAIRS } from '$lib/tournament/content/help';
+	import {
+		buildBreadcrumbJsonLd,
+		buildModeJsonLd,
+		serializeJsonLd
+	} from '$lib/seo/structuredData';
 	import { setupStartError } from '$lib/tournament/booking';
 	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
@@ -139,6 +146,27 @@
 		await generateSchedule();
 	}
 
+	const generatorStructuredData = [
+		buildBreadcrumbJsonLd([
+			{ name: 'Home', url: 'https://padelcompanion.se/' },
+			{ name: 'Tournament Engine', url: 'https://padelcompanion.se/tournament/' },
+			{ name: 'Americano & Mexicano Generator', url: 'https://padelcompanion.se/tournament/generator/' }
+		]),
+		buildModeJsonLd({
+			name: 'Padel Americano & Mexicano Tournament Generator',
+			description:
+				'Create Americano, Team Americano, Mexicano, and Team Mexicano padel tournaments with configurable courts, skill balancing, scoring modes, and live QR scoreboards.',
+			url: 'https://padelcompanion.se/tournament/generator/',
+			featureList: [
+				'Americano full partner rotation and Team Americano round-robin',
+				'Mexicano and Team Mexicano dynamic standings-based matchmaking',
+				'Optional 1-10 skill level balancing and fixed partner pairs',
+				'1 to 16 courts with fair automatic sit-out rotation',
+				'Total Points, Race To, and Timed scoring with live QR sharing'
+			]
+		})
+	];
+
 	let setupReady = $state(false);
 	onMount(() => {
 		const saved = localStorage.getItem('tournament-state');
@@ -262,20 +290,33 @@
 </script>
 
 <svelte:head>
-	<title>Tournament Generator | Padel Companion</title>
+	<title>Americano &amp; Mexicano Padel Generator | Padel Companion</title>
 	<meta
 		name="description"
-		content="Generate Americano and Mexicano padel tournament schedules with courts, scoring, timing, and live standings."
+		content="Free Americano, Team Americano, Mexicano, and Team Mexicano padel tournament generator. Configure courts, skill balancing, scoring, and share live QR standings."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/tournament/generator/" />
 	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Padel Companion" />
+	<meta property="og:locale" content="en_US" />
 	<meta property="og:url" content="https://padelcompanion.se/tournament/generator/" />
-	<meta property="og:title" content="Tournament Generator | Padel Companion" />
+	<meta property="og:title" content="Americano &amp; Mexicano Padel Generator | Padel Companion" />
 	<meta
 		property="og:description"
-		content="Generate padel tournament schedules and run live standings in your browser."
+		content="Generate Americano, Team Americano, Mexicano, and Team Mexicano padel schedules with live scoring, fair court rotation, and QR sharing."
 	/>
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta property="og:image:alt" content="Padel Companion app icon" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Americano &amp; Mexicano Padel Generator | Padel Companion" />
+	<meta
+		name="twitter:description"
+		content="Generate Americano, Team Americano, Mexicano, and Team Mexicano padel schedules in your browser with live QR standings."
+	/>
+	<meta name="twitter:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta name="twitter:image:alt" content="Padel Companion app icon" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+	{@html '<script type="application/ld+json">' + serializeJsonLd(generatorStructuredData) + '<' + '/script>'}
 </svelte:head>
 
 <div class="relative min-h-[70dvh] bg-background pb-12 font-sans text-foreground">
@@ -464,6 +505,16 @@
 
 									{#if tsState.format === 'mexicano'}
 										<div class="border-t border-border pt-6">
+											<div class="mb-2 flex items-center gap-1">
+												<span class="text-xs font-semibold tracking-normal text-muted-foreground"
+													>Preferred Partners</span
+												>
+												<HelpButton
+													compact
+													title={HELP_FIXED_PAIRS.title}
+													content={HELP_FIXED_PAIRS.content}
+												/>
+											</div>
 											<PreferredPartners
 												pairs={tsState.preferredPartners}
 												players={tsState.players}

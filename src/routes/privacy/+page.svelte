@@ -1,5 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { buildBreadcrumbJsonLd, serializeJsonLd } from '$lib/seo/structuredData';
+
+	const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+		{ name: 'Home', url: 'https://padelcompanion.se/' },
+		{ name: 'Privacy Policy', url: 'https://padelcompanion.se/privacy/' }
+	]);
 
 	onMount(() => {
 		window.scrollTo(0, 0);
@@ -10,14 +16,29 @@
 	<title>Privacy Policy | Padel Companion</title>
 	<meta
 		name="description"
-		content="Read the Padel Companion privacy policy for app data, analytics, subscriptions, and account deletion."
+		content="Read the Padel Companion privacy policy for app data, local browser storage, analytics, subscriptions, and account deletion."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/privacy/" />
 	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Padel Companion" />
+	<meta property="og:locale" content="en_US" />
 	<meta property="og:url" content="https://padelcompanion.se/privacy/" />
 	<meta property="og:title" content="Privacy Policy | Padel Companion" />
-	<meta property="og:description" content="Read the Padel Companion privacy policy." />
+	<meta
+		property="og:description"
+		content="Read the Padel Companion privacy policy for app data, analytics, subscriptions, and account deletion."
+	/>
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta property="og:image:alt" content="Padel Companion app icon" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Privacy Policy | Padel Companion" />
+	<meta
+		name="twitter:description"
+		content="Read the Padel Companion privacy policy for app data, analytics, subscriptions, and account deletion."
+	/>
+	<meta name="twitter:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta name="twitter:image:alt" content="Padel Companion app icon" />
+	{@html '<script type="application/ld+json">' + serializeJsonLd(breadcrumbJsonLd) + '<' + '/script>'}
 </svelte:head>
 
 <div class="min-h-dvh py-16 lg:py-24">

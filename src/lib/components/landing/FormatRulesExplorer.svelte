@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { fly } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
@@ -57,7 +60,37 @@
 	let divisionScoring = $state<ScoringMode>('total');
 	let divisionTiebreaker = $state<DivisionTiebreaker>('difference');
 
-	let tabElements = $state<Record<string, HTMLButtonElement | null>>({});
+	const tabElements = $state<Record<string, HTMLButtonElement | null>>({});
+	let underlineRect = $state<{ left: number; width: number } | null>(null);
+	let underlineReady = $state(false);
+	let prefersReducedMotion = $state(false);
+
+	function updateUnderline(mode: ModeId = activeMode) {
+		const el = tabElements[mode];
+		if (!el) return;
+		underlineRect = {
+			left: el.offsetLeft + 8,
+			width: Math.max(16, el.offsetWidth - 16)
+		};
+	}
+
+	$effect(() => {
+		updateUnderline(activeMode);
+	});
+
+	onMount(() => {
+		prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		updateUnderline();
+		const rafId = window.requestAnimationFrame(() => {
+			underlineReady = true;
+		});
+		const handleResize = () => updateUnderline();
+		window.addEventListener('resize', handleResize);
+		return () => {
+			window.cancelAnimationFrame(rafId);
+			window.removeEventListener('resize', handleResize);
+		};
+	});
 
 	function selectMode(mode: ModeId, focusTab = false) {
 		activeMode = mode;
@@ -225,6 +258,14 @@
 
 		<div class="tab-scroller">
 			<div class="mode-tablist" role="tablist" aria-label="Game mode settings">
+				<span
+					class="tab-underline"
+					class:animated={underlineReady && !prefersReducedMotion}
+					style:transform={underlineRect ? `translateX(${underlineRect.left}px)` : undefined}
+					style:width={underlineRect ? `${underlineRect.width}px` : undefined}
+					style:opacity={underlineRect ? 1 : 0}
+					aria-hidden="true"
+				></span>
 				{#each MODES as mode, idx (mode.id)}
 					{@const isSelected = activeMode === mode.id}
 					<button
@@ -237,6 +278,7 @@
 						onclick={() => selectMode(mode.id)}
 						onkeydown={(e) => handleTabKeydown(e, idx)}
 						class="mode-tab"
+						class:fallback-underline={isSelected && !underlineRect}
 					>
 						{mode.label}
 					</button>
@@ -245,7 +287,17 @@
 		</div>
 	</div>
 
-	<div class="explorer-body" role="tabpanel" aria-labelledby={`rules-tab-${activeMode}`}>
+	{#key activeMode}
+		<div
+			class="explorer-body"
+			role="tabpanel"
+			aria-labelledby={`rules-tab-${activeMode}`}
+			in:fly={{
+				y: prefersReducedMotion ? 0 : 8,
+				duration: prefersReducedMotion ? 0 : 260,
+				easing: cubicOut
+			}}
+		>
 		<div class="controls-pane">
 			{#if activeMode === 'americano'}
 				<div class="control-row">
@@ -512,6 +564,7 @@
 			</a>
 		</div>
 	</div>
+	{/key}
 
 	<div class="matchday-strip">
 		<span class="strip-title">Also built into matchday</span>
@@ -581,6 +634,7 @@
 	}
 
 	.mode-tablist {
+		position: relative;
 		display: flex;
 		align-items: stretch;
 		gap: 0.15rem;
@@ -592,6 +646,23 @@
 			padding-inline: 0;
 			gap: 0.35rem;
 		}
+	}
+
+	.tab-underline {
+		position: absolute;
+		bottom: 0;
+		left: 0;
+		height: 2.5px;
+		border-radius: 999px;
+		background: var(--primary);
+		pointer-events: none;
+		will-change: transform, width;
+	}
+
+	.tab-underline.animated {
+		transition:
+			transform 320ms cubic-bezier(0.16, 1, 0.3, 1),
+			width 320ms cubic-bezier(0.16, 1, 0.3, 1);
 	}
 
 	.mode-tab {
@@ -616,7 +687,7 @@
 		color: var(--foreground);
 	}
 
-	.mode-tab[aria-selected='true']::after {
+	.mode-tab.fallback-underline::after {
 		content: '';
 		position: absolute;
 		inset: auto 0.5rem 0;
@@ -927,6 +998,7 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.mode-tab,
+		.tab-underline.animated,
 		.pill-row button,
 		.toggle-chip,
 		.toggle-indicator,

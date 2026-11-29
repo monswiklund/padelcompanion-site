@@ -1,5 +1,10 @@
 <script lang="ts">
 	import Icons from '$lib/components/Icons.svelte';
+	import {
+		buildBreadcrumbJsonLd,
+		buildFaqJsonLd,
+		serializeJsonLd
+	} from '$lib/seo/structuredData';
 	const FAQ_DATA = [
 		{
 			category: 'Getting started',
@@ -76,15 +81,50 @@
 		);
 		window.location.href = `mailto:wiklund.labs@gmail.com?subject=${subject}&body=${body}`;
 	}
+
+	const supportStructuredData = [
+		buildFaqJsonLd(
+			FAQ_DATA.flatMap((category) =>
+				category.items.map((item) => ({
+					question: item.q,
+					answer: item.a
+				}))
+			)
+		),
+		buildBreadcrumbJsonLd([
+			{ name: 'Home', url: 'https://padelcompanion.se/' },
+			{ name: 'Rules & Support', url: 'https://padelcompanion.se/support/' }
+		])
+	];
 </script>
 
 <svelte:head>
 	<title>Rules & Support | Padel Companion</title>
 	<meta
 		name="description"
-		content="Get help with the Padel Companion web tournament generator, mobile app, match formats, and local tournament history."
+		content="Get help with the Padel Companion web tournament generator, iPhone &amp; Apple Watch app, Americano &amp; Mexicano formats, and local tournament history."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/support/" />
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Padel Companion" />
+	<meta property="og:locale" content="en_US" />
+	<meta property="og:url" content="https://padelcompanion.se/support/" />
+	<meta property="og:title" content="Rules & Support | Padel Companion" />
+	<meta
+		property="og:description"
+		content="Get help with the Padel Companion web tournament generator, mobile app, match formats, and local tournament history."
+	/>
+	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta property="og:image:alt" content="Padel Companion app icon" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Rules & Support | Padel Companion" />
+	<meta
+		name="twitter:description"
+		content="Get help with the Padel Companion web tournament generator, mobile app, match formats, and local tournament history."
+	/>
+	<meta name="twitter:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta name="twitter:image:alt" content="Padel Companion app icon" />
+	{@html '<script type="application/ld+json">' + serializeJsonLd(supportStructuredData) + '<' + '/script>'}
 </svelte:head>
 
 <div class="min-h-dvh">

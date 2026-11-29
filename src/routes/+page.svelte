@@ -7,6 +7,7 @@
 	import AppShowcaseVisual from '$lib/components/landing/AppShowcaseVisual.svelte';
 	import FormatRulesExplorer from '$lib/components/landing/FormatRulesExplorer.svelte';
 	import { getResumableTournament } from '$lib/tournament/navigation';
+	import { buildHomeJsonLd, serializeJsonLd } from '$lib/seo/structuredData';
 	import QrCodeIcon from '@lucide/svelte/icons/qr-code';
 	import ClockIcon from '@lucide/svelte/icons/clock';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
@@ -93,17 +94,40 @@
 </script>
 
 <svelte:head>
-	<title>Padel Companion | Free Padel Tournament Generator</title>
+	<title
+		>Padel Companion | Free Padel Tournament Generator — Americano, Mexicano, Winners Court</title
+	>
 	<meta
 		name="description"
-		content="Create and run Americano, Mexicano, Winners Court, division, and bracket padel tournaments in your browser. Free and no account required."
+		content="Free browser padel tournament generator for Americano, Mexicano, Winners Court, Division &amp; Bracket formats with live QR scoreboards, offline mode, and iPhone &amp; Apple Watch app."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/" />
-	<meta property="og:title" content="Padel Companion | Your padel matchday" />
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Padel Companion" />
+	<meta property="og:locale" content="en_US" />
+	<meta property="og:url" content="https://padelcompanion.se/" />
+	<meta
+		property="og:title"
+		content="Padel Companion | Free Padel Tournament Generator — Americano, Mexicano, Winners Court"
+	/>
 	<meta
 		property="og:description"
-		content="Draw fair rounds, call the courts and share live standings from any browser. Free tournament generator plus iPhone & Apple Watch companion app."
+		content="Draw fair rounds for Americano, Mexicano, Winners Court, Division &amp; Bracket tournaments in your browser with live QR scoreboards, offline support, plus the iPhone &amp; Apple Watch app."
 	/>
+	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta property="og:image:alt" content="Padel Companion app icon" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta
+		name="twitter:title"
+		content="Padel Companion | Free Padel Tournament Generator — Americano, Mexicano, Winners Court"
+	/>
+	<meta
+		name="twitter:description"
+		content="Run Americano, Mexicano, Winners Court, Division &amp; Bracket padel tournaments in your browser with live QR scoreboards, offline support, and iPhone &amp; Apple Watch app."
+	/>
+	<meta name="twitter:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta name="twitter:image:alt" content="Padel Companion app icon" />
+	{@html '<script type="application/ld+json">' + serializeJsonLd(buildHomeJsonLd()) + '<' + '/script>'}
 </svelte:head>
 
 <div class="landing">

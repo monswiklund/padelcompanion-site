@@ -272,6 +272,11 @@
 
 <svelte:head>
 	<title>Live Tournament | Padel Companion</title>
+	<meta name="robots" content="noindex, nofollow" />
+	<meta
+		name="description"
+		content="Follow live padel tournament court assignments, scores, and standings in Padel Companion."
+	/>
 </svelte:head>
 
 <div

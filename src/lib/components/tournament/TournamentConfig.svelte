@@ -1,12 +1,22 @@
 <script lang="ts">
 	import Icons from '$lib/components/Icons.svelte';
 	import { Select, Switch } from 'bits-ui';
+	import { fade } from 'svelte/transition';
 	import HelpButton from './HelpButton.svelte';
 	import {
 		HELP_AMERICANO,
+		HELP_COURT_NAMES,
+		HELP_COURTS,
 		HELP_MEXICANO,
+		HELP_PAIRING_STYLE,
+		HELP_REPEATS,
+		HELP_SCORING,
+		HELP_SKILL_BALANCE,
+		HELP_STRICT_PATTERN,
 		HELP_TEAM,
-		HELP_TEAM_MEXICANO
+		HELP_TEAM_MEXICANO,
+		HELP_TEAM_MODE,
+		MODE_EXPLAINERS
 	} from '$lib/tournament/content/help';
 
 	export interface TournamentConfigState {
@@ -93,15 +103,23 @@
 		isTeamMex ? 'mexicano' : config.format === 'team' ? 'americano' : config.format
 	);
 	const isMexicano = $derived(config.format === 'mexicano' || config.format === 'teamMexicano');
-	const effectiveMaxCourts = $derived(Math.max(1, Math.floor(playerCount / (isTeam ? 2 : 4))));
+	const perCourt = $derived(isTeam ? 2 : 4);
+	const neededForCourts = $derived(config.courts * perCourt);
+	const maxPlayableCourts = $derived(Math.floor(playerCount / perCourt));
+	const activeCourtsWhenStarting = $derived(
+		playerCount >= perCourt ? Math.min(config.courts, maxPlayableCourts) : 0
+	);
+	const restingPerRound = $derived(
+		activeCourtsWhenStarting > 0 ? playerCount - activeCourtsWhenStarting * perCourt : 0
+	);
+	const unitPlural = $derived(isTeam ? 'teams' : 'players');
+	const unitSingular = $derived(isTeam ? 'team' : 'player');
+	const activeExplainer = $derived(
+		MODE_EXPLAINERS[
+			(config.format in MODE_EXPLAINERS ? config.format : 'americano') as keyof typeof MODE_EXPLAINERS
+		]
+	);
 	const pointStep = $derived(config.scoringMode === 'total' ? 2 : 1);
-
-	$effect(() => {
-		const minRoster = isTeam ? 2 : 4;
-		if (playerCount >= minRoster && config.courts > effectiveMaxCourts) {
-			onChange('courts', effectiveMaxCourts);
-		}
-	});
 
 	function handleFormatChange(f: 'americano' | 'mexicano') {
 		const nextFormat =
@@ -178,6 +196,35 @@
 				</button>
 			{/each}
 		</div>
+
+		<!-- Mode Explainer Box -->
+		{#key config.format}
+			<div
+				in:fade={{ duration: 150 }}
+				class="mt-3 rounded-xl border border-accent/25 bg-accent/5 p-4 text-left"
+			>
+				<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+					<h5 class="font-display text-base font-bold tracking-tight text-foreground">
+						{activeExplainer.title}
+					</h5>
+					<span class="text-xs font-semibold text-accent-ink">
+						Best for: {activeExplainer.bestFor}
+					</span>
+				</div>
+				<p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+					{activeExplainer.summary}
+				</p>
+				<ul class="mt-2.5 space-y-1 text-xs leading-relaxed text-foreground/90">
+					{#each activeExplainer.highlights as bullet (bullet)}
+						<li class="flex items-start gap-2">
+							<span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"
+							></span>
+							<span>{bullet}</span>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/key}
 	</div>
 
 	<!-- Game Settings -->
@@ -190,7 +237,10 @@
 			{#if baseFormat === 'mexicano' || baseFormat === 'americano'}
 				<div class="flex items-center justify-between border-b border-border py-1 pb-3">
 					<div>
-						<span class="text-sm font-bold text-foreground">Team Mode</span>
+						<div class="flex items-center gap-1">
+							<span class="text-sm font-bold text-foreground">Team Mode</span>
+							<HelpButton compact title={HELP_TEAM_MODE.title} content={HELP_TEAM_MODE.content} />
+						</div>
 						<div class="text-xs text-muted-foreground">Fixed teams</div>
 					</div>
 					<Switch.Root
@@ -209,7 +259,14 @@
 			{#if config.format === 'americano'}
 				<div class="flex items-center justify-between gap-3 border-b border-border pb-3">
 					<div>
-						<span class="text-sm font-bold text-foreground">Balance by skill level</span>
+						<div class="flex items-center gap-1">
+							<span class="text-sm font-bold text-foreground">Balance by skill level</span>
+							<HelpButton
+								compact
+								title={HELP_SKILL_BALANCE.title}
+								content={HELP_SKILL_BALANCE.content}
+							/>
+						</div>
 						<p id="skill-balance-hint" class="text-xs text-muted-foreground">
 							Set levels under Players for closer matches. Everyone still partners with everyone.
 						</p>
@@ -229,37 +286,120 @@
 			{/if}
 
 			<!-- Courts -->
-			<div class="flex items-center justify-between border-b border-border py-1 pb-3">
-				<div>
-					<span class="text-sm font-bold text-foreground">Courts</span>
-					<div class="text-xs text-muted-foreground">
-						Simultaneous courts ({playerCount}
-						{isTeam ? 'teams' : 'players'} ready)
+			<div class="space-y-3 border-b border-border py-1 pb-3">
+				<div class="flex items-center justify-between gap-3">
+					<div>
+						<div class="flex items-center gap-1">
+							<span class="text-sm font-bold text-foreground">Courts</span>
+							<HelpButton compact title={HELP_COURTS.title} content={HELP_COURTS.content} />
+						</div>
+						<div class="text-xs text-muted-foreground">
+							Simultaneous courts ({playerCount}
+							{unitPlural} ready)
+						</div>
+					</div>
+					<div class="flex items-center overflow-hidden border border-border bg-card">
+						<button
+							type="button"
+							class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+							aria-label="Decrease courts"
+							disabled={config.courts <= 1}
+							onclick={() => handleNumberChange('courts', config.courts - 1, 1, 16)}
+						>
+							−
+						</button>
+						<div class="data-value w-9 text-center text-sm font-bold text-foreground">
+							{config.courts}
+						</div>
+						<button
+							type="button"
+							class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
+							aria-label="Increase courts"
+							disabled={config.courts >= 16}
+							onclick={() => handleNumberChange('courts', config.courts + 1, 1, 16)}
+						>
+							+
+						</button>
 					</div>
 				</div>
-				<div class="flex items-center overflow-hidden border border-border bg-card">
-					<button
-						type="button"
-						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
-						aria-label="Decrease courts"
-						disabled={config.courts <= 1}
-						onclick={() => handleNumberChange('courts', config.courts - 1, 1, effectiveMaxCourts)}
+
+				<!-- Inline Court Capacity & Rotation Notice -->
+				{#if playerCount === 0}
+					<div
+						role="status"
+						class="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
 					>
-						−
-					</button>
-					<div class="data-value w-9 text-center text-sm font-bold text-foreground">
-						{config.courts}
+						<span
+							aria-hidden="true"
+							class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground/10 font-sans text-[11px] font-bold text-foreground"
+							>!</span
+						>
+						<p>
+							No {unitPlural} added yet. {config.courts}
+							{config.courts === 1 ? 'court needs' : 'courts need'} {neededForCourts}
+							{unitPlural} ({perCourt} per court) for a full draw — add {unitPlural} in Step 2.
+						</p>
 					</div>
-					<button
-						type="button"
-						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
-						aria-label="Increase courts"
-						disabled={config.courts >= effectiveMaxCourts}
-						onclick={() => handleNumberChange('courts', config.courts + 1, 1, effectiveMaxCourts)}
+				{:else if config.courts > maxPlayableCourts}
+					<div
+						role="status"
+						class="flex items-start gap-2.5 rounded-lg border border-warning-ink/35 bg-warning/50 px-3 py-2.5 text-xs leading-relaxed text-warning-foreground"
 					>
-						+
-					</button>
-				</div>
+						<span
+							aria-hidden="true"
+							class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+							>!</span
+						>
+						<p>
+							{playerCount}
+							{playerCount === 1 ? unitSingular : unitPlural} isn’t enough for {config.courts} full
+							{config.courts === 1 ? 'court' : 'courts'} ({playerCount}/{neededForCourts} needed) —
+							{#if maxPlayableCourts > 0}
+								{maxPlayableCourts}
+								{maxPlayableCourts === 1 ? 'court' : 'courts'} will be active{#if restingPerRound > 0},
+									with {restingPerRound}
+									{restingPerRound === 1 ? unitSingular : unitPlural} sitting out per round, rotated
+									fairly by the algorithm{/if}.
+							{:else}
+								add at least {perCourt} {unitPlural} to fill 1 court.
+							{/if}
+						</p>
+					</div>
+				{:else if restingPerRound > 0}
+					<div
+						role="status"
+						class="flex items-start gap-2.5 rounded-lg border border-accent/25 bg-accent/5 px-3 py-2.5 text-xs leading-relaxed text-foreground"
+					>
+						<span
+							aria-hidden="true"
+							class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent/15 font-sans text-[11px] font-bold text-accent-ink"
+							>!</span
+						>
+						<p>
+							{activeCourtsWhenStarting * perCourt} of {playerCount}
+							{unitPlural} play each round on {activeCourtsWhenStarting}
+							{activeCourtsWhenStarting === 1 ? 'court' : 'courts'}; {restingPerRound}
+							{restingPerRound === 1 ? unitSingular : unitPlural} will sit out per round, rotated
+							fairly by our algorithm to balance everyone’s playing time.
+						</p>
+					</div>
+				{:else}
+					<div
+						role="status"
+						class="flex items-start gap-2.5 rounded-lg border border-success/30 bg-mint/40 px-3 py-2.5 text-xs leading-relaxed text-foreground"
+					>
+						<span
+							aria-hidden="true"
+							class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-success/15 font-sans text-[11px] font-bold text-success"
+							>!</span
+						>
+						<p>
+							Exact fit: all {playerCount}
+							{unitPlural} play every round across {config.courts}
+							{config.courts === 1 ? 'court' : 'courts'} with no sit-outs.
+						</p>
+					</div>
+				{/if}
 			</div>
 
 			<!-- Scoring Mode -->
@@ -267,7 +407,10 @@
 				class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
 			>
 				<div>
-					<span id="scoring-mode-label" class="text-sm font-bold text-foreground">Scoring</span>
+					<div class="flex items-center gap-1">
+						<span id="scoring-mode-label" class="text-sm font-bold text-foreground">Scoring</span>
+						<HelpButton compact title={HELP_SCORING.title} content={HELP_SCORING.content} />
+					</div>
 					<div class="text-xs text-muted-foreground">Win condition</div>
 				</div>
 				<Select.Root
@@ -370,9 +513,12 @@
 					class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
 				>
 					<div>
-						<span id="max-repeats-label" class="text-sm font-bold text-foreground"
-							>{isTeamMex ? 'Opponent Repeats' : 'Partner Repeats'}</span
-						>
+						<div class="flex items-center gap-1">
+							<span id="max-repeats-label" class="text-sm font-bold text-foreground"
+								>{isTeamMex ? 'Opponent Repeats' : 'Partner Repeats'}</span
+							>
+							<HelpButton compact title={HELP_REPEATS.title} content={HELP_REPEATS.content} />
+						</div>
 						<div class="text-xs text-muted-foreground">
 							{isTeamMex
 								? 'Prefer new opponents within the ranking group.'
@@ -421,9 +567,16 @@
 					class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
 				>
 					<div>
-						<span id="pairing-style-label" class="text-sm font-bold text-foreground"
-							>Pairing Style</span
-						>
+						<div class="flex items-center gap-1">
+							<span id="pairing-style-label" class="text-sm font-bold text-foreground"
+								>Pairing Style</span
+							>
+							<HelpButton
+								compact
+								title={HELP_PAIRING_STYLE.title}
+								content={HELP_PAIRING_STYLE.content}
+							/>
+						</div>
 						<div class="text-xs text-muted-foreground">Matchup logic</div>
 					</div>
 					<Select.Root
@@ -471,7 +624,14 @@
 				<!-- Strict Pattern -->
 				<div class="flex items-center justify-between py-1">
 					<div>
-						<span class="text-sm font-bold text-foreground">Strict Pattern</span>
+						<div class="flex items-center gap-1">
+							<span class="text-sm font-bold text-foreground">Strict Pattern</span>
+							<HelpButton
+								compact
+								title={HELP_STRICT_PATTERN.title}
+								content={HELP_STRICT_PATTERN.content}
+							/>
+						</div>
 						<div class="text-xs text-muted-foreground">
 							Use the chosen ranking pattern even when a matchup repeats.
 						</div>
@@ -506,7 +666,14 @@
 					: ''}"
 			>
 				<div>
-					<span id="court-names-label" class="text-sm font-bold text-foreground">Court Names</span>
+					<div class="flex items-center gap-1">
+						<span id="court-names-label" class="text-sm font-bold text-foreground">Court Names</span>
+						<HelpButton
+							compact
+							title={HELP_COURT_NAMES.title}
+							content={HELP_COURT_NAMES.content}
+						/>
+					</div>
 					<div class="text-xs text-muted-foreground">Label format</div>
 				</div>
 				<Select.Root
@@ -547,21 +714,33 @@
 			</div>
 
 			{#if config.courtFormat === 'custom'}
-				<div class="mt-2 grid grid-cols-2 gap-2">
-					{#each Array.from({ length: config.courts }, (_, i) => i) as i (i)}
-						<input
-							type="text"
-							aria-label={`Custom name for court ${i + 1}`}
-							class="control-field min-h-12 border border-border bg-card px-3.5 py-2.5 font-sans text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
-							placeholder={`Court ${i + 1}...`}
-							value={config.customCourtNames[i] || ''}
-							oninput={(e) => {
-								const newNames = [...config.customCourtNames];
-								newNames[i] = (e.target as HTMLInputElement).value;
-								onChange('customCourtNames', newNames);
-							}}
+				<div class="space-y-2">
+					<div class="flex items-center gap-1">
+						<span class="text-xs font-semibold tracking-normal text-muted-foreground"
+							>Custom Court Names</span
+						>
+						<HelpButton
+							compact
+							title={HELP_COURT_NAMES.title}
+							content={HELP_COURT_NAMES.content}
 						/>
-					{/each}
+					</div>
+					<div class="grid grid-cols-2 gap-2">
+						{#each Array.from({ length: config.courts }, (_, i) => i) as i (i)}
+							<input
+								type="text"
+								aria-label={`Custom name for court ${i + 1}`}
+								class="control-field min-h-12 border border-border bg-card px-3.5 py-2.5 font-sans text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
+								placeholder={`Court ${i + 1}...`}
+								value={config.customCourtNames[i] || ''}
+								oninput={(e) => {
+									const newNames = [...config.customCourtNames];
+									newNames[i] = (e.target as HTMLInputElement).value;
+									onChange('customCourtNames', newNames);
+								}}
+							/>
+						{/each}
+					</div>
 				</div>
 			{/if}
 		</div>

@@ -4,7 +4,16 @@
 	import HistorySection from '$lib/components/tournament/HistorySection.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
 	import HelpButton from '$lib/components/tournament/HelpButton.svelte';
-	import { HELP_SCORING } from '$lib/tournament/content/help';
+	import {
+		HELP_SCORING,
+		HELP_TIEBREAKER,
+		MODE_EXPLAINERS
+	} from '$lib/tournament/content/help';
+	import {
+		buildBreadcrumbJsonLd,
+		buildModeJsonLd,
+		serializeJsonLd
+	} from '$lib/seo/structuredData';
 	import { setupStartError } from '$lib/tournament/booking';
 	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
@@ -30,6 +39,38 @@
 
 	// Division specific logic
 	const divisions = $derived(tsState.divisions || []);
+	const divisionSummaries = $derived(
+		divisions.map((d) => {
+			const count = tsState.players.filter(
+				(p) => p.divisionId === d.id || (!p.divisionId && (p.division || 'A') === d.name)
+			).length;
+			return { id: d.id, name: d.name, count, courts: d.courts };
+		})
+	);
+	const oddDivisions = $derived(divisionSummaries.filter((d) => d.count > 2 && d.count % 2 !== 0));
+	const noPlayoffDivisions = $derived(
+		divisionSummaries.filter((d) => d.count >= 2 && d.count < 4)
+	);
+	const divisionExplainer = MODE_EXPLAINERS.division;
+	const divisionStructuredData = [
+		buildBreadcrumbJsonLd([
+			{ name: 'Home', url: 'https://padelcompanion.se/' },
+			{ name: 'Tournament Engine', url: 'https://padelcompanion.se/tournament/' },
+			{ name: 'Division & Playoffs', url: 'https://padelcompanion.se/tournament/division/' }
+		]),
+		buildModeJsonLd({
+			name: 'Padel Division & Playoffs Tournament Generator',
+			description:
+				'Organize division-based padel leagues with independent courts, round-robin schedules, tiebreakers, and Top 4 playoff brackets.',
+			url: 'https://padelcompanion.se/tournament/division/',
+			featureList: [
+				'Multi-division skill groups with independent court assignments',
+				'Complete round-robin league fixtures (3 pts win, 1 pt draw)',
+				'Automatic Top 4 semifinals and finals per division',
+				'Configurable tiebreakers and live QR league standings'
+			]
+		})
+	];
 	const pointStep = $derived(tsState.scoringMode === 'total' ? 2 : 1);
 	const currentPoints = $derived(tsState.pointsPerMatch ?? 24);
 
@@ -225,17 +266,33 @@
 </script>
 
 <svelte:head>
-	<title>Division Tournament | Padel Companion</title>
+	<title>Division &amp; Playoffs Padel Tournament | Padel Companion</title>
 	<meta
 		name="description"
-		content="Create division-based padel tournaments with court groups, schedules, and live standings."
+		content="Create division-based padel league tournaments with multiple skill groups, court assignments, tiebreakers, Top 4 playoffs, and live QR standings."
 	/>
 	<link rel="canonical" href="https://padelcompanion.se/tournament/division/" />
 	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Padel Companion" />
+	<meta property="og:locale" content="en_US" />
 	<meta property="og:url" content="https://padelcompanion.se/tournament/division/" />
-	<meta property="og:title" content="Division Tournament | Padel Companion" />
-	<meta property="og:description" content="Create division-based padel tournaments." />
+	<meta property="og:title" content="Division &amp; Playoffs Padel Tournament | Padel Companion" />
+	<meta
+		property="og:description"
+		content="Run division-based padel leagues with round-robin schedules, tiebreakers, and Top 4 playoffs."
+	/>
 	<meta property="og:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta property="og:image:alt" content="Padel Companion app icon" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="Division &amp; Playoffs Padel Tournament | Padel Companion" />
+	<meta
+		name="twitter:description"
+		content="Create padel division leagues with round-robin groups, tiebreakers, and Top 4 playoffs in your browser."
+	/>
+	<meta name="twitter:image" content="https://padelcompanion.se/assets/app-icon.jpeg" />
+	<meta name="twitter:image:alt" content="Padel Companion app icon" />
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+	{@html '<script type="application/ld+json">' + serializeJsonLd(divisionStructuredData) + '<' + '/script>'}
 </svelte:head>
 
 <div class="relative min-h-[70dvh] bg-background pb-12 font-sans text-foreground">
@@ -327,6 +384,32 @@
 									/>
 								</div>
 
+								<!-- Mode Explainer Box -->
+								<div class="rounded-xl border border-accent/25 bg-accent/5 p-4 text-left">
+									<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+										<h5 class="font-display text-base font-bold tracking-tight text-foreground">
+											{divisionExplainer.title}
+										</h5>
+										<span class="text-xs font-semibold text-accent-ink">
+											Best for: {divisionExplainer.bestFor}
+										</span>
+									</div>
+									<p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+										{divisionExplainer.summary}
+									</p>
+									<ul class="mt-2.5 space-y-1 text-xs leading-relaxed text-foreground/90">
+										{#each divisionExplainer.highlights as bullet (bullet)}
+											<li class="flex items-start gap-2">
+												<span
+													class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+													aria-hidden="true"
+												></span>
+												<span>{bullet}</span>
+											</li>
+										{/each}
+									</ul>
+								</div>
+
 								<!-- Divisions list -->
 								<div class="space-y-3">
 									<div class="flex items-center justify-between">
@@ -415,6 +498,44 @@
 											</div>
 										{/each}
 									</div>
+
+									{#if oddDivisions.length > 0 || noPlayoffDivisions.length > 0}
+										<div
+											role="status"
+											class="mt-3 space-y-1.5 rounded-lg border border-warning-ink/35 bg-warning/50 px-3 py-2.5 text-xs leading-relaxed text-warning-foreground"
+										>
+											{#if oddDivisions.length > 0}
+												<div class="flex items-start gap-2.5">
+													<span
+														aria-hidden="true"
+														class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+														>!</span
+													>
+													<p>
+														{oddDivisions.length === 1 ? 'Division' : 'Divisions'}
+														{oddDivisions.map((d) => d.name).join(', ')}
+														{oddDivisions.length === 1 ? 'has' : 'have'} an odd team count — 1 team rests
+														per round via fair rotation.
+													</p>
+												</div>
+											{/if}
+											{#if noPlayoffDivisions.length > 0}
+												<div class="flex items-start gap-2.5">
+													<span
+														aria-hidden="true"
+														class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+														>!</span
+													>
+													<p>
+														{noPlayoffDivisions.length === 1 ? 'Division' : 'Divisions'}
+														{noPlayoffDivisions.map((d) => d.name).join(', ')}
+														{noPlayoffDivisions.length === 1 ? 'has' : 'have'} fewer than 4 teams, so
+														4-team playoffs won’t run there.
+													</p>
+												</div>
+											{/if}
+										</div>
+									{/if}
 								</div>
 
 								<!-- Number of Teams Slider -->
@@ -470,17 +591,23 @@
 											<h4 class="text-left text-xs font-semibold tracking-normal text-muted-foreground">
 												Advanced Settings
 											</h4>
-											<HelpButton title={HELP_SCORING.title} content={HELP_SCORING.content} />
 										</div>
 
 										<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 											<!-- Scoring Mode -->
 											<div class="flex flex-col gap-2">
-												<label
-													for="div-scoring-mode"
-													class="text-xs font-semibold tracking-normal text-muted-foreground"
-													>Scoring Mode</label
-												>
+												<div class="flex items-center gap-1">
+													<label
+														for="div-scoring-mode"
+														class="text-xs font-semibold tracking-normal text-muted-foreground"
+														>Scoring Mode</label
+													>
+													<HelpButton
+														compact
+														title={HELP_SCORING.title}
+														content={HELP_SCORING.content}
+													/>
+												</div>
 												<div class="relative">
 													<select
 														id="div-scoring-mode"
@@ -558,11 +685,18 @@
 
 											<!-- Tiebreaker -->
 											<div class="flex flex-col gap-2 sm:col-span-2">
-												<label
-													for="div-tiebreaker"
-													class="text-xs font-semibold tracking-normal text-muted-foreground"
-													>Tiebreaker</label
-												>
+												<div class="flex items-center gap-1">
+													<label
+														for="div-tiebreaker"
+														class="text-xs font-semibold tracking-normal text-muted-foreground"
+														>Tiebreaker</label
+													>
+													<HelpButton
+														compact
+														title={HELP_TIEBREAKER.title}
+														content={HELP_TIEBREAKER.content}
+													/>
+												</div>
 												<div class="relative">
 													<select
 														id="div-tiebreaker"
@@ -655,6 +789,44 @@
 											</div>
 										{/each}
 									</div>
+
+									{#if oddDivisions.length > 0 || noPlayoffDivisions.length > 0}
+										<div
+											role="status"
+											class="mt-3 space-y-1.5 rounded-lg border border-warning-ink/35 bg-warning/50 px-3 py-2.5 text-xs leading-relaxed text-warning-foreground"
+										>
+											{#if oddDivisions.length > 0}
+												<div class="flex items-start gap-2.5">
+													<span
+														aria-hidden="true"
+														class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+														>!</span
+													>
+													<p>
+														{oddDivisions.length === 1 ? 'Division' : 'Divisions'}
+														{oddDivisions.map((d) => d.name).join(', ')}
+														{oddDivisions.length === 1 ? 'has' : 'have'} an odd team count — 1 team rests
+														per round via fair rotation.
+													</p>
+												</div>
+											{/if}
+											{#if noPlayoffDivisions.length > 0}
+												<div class="flex items-start gap-2.5">
+													<span
+														aria-hidden="true"
+														class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-warning-ink font-sans text-[11px] font-bold text-background"
+														>!</span
+													>
+													<p>
+														{noPlayoffDivisions.length === 1 ? 'Division' : 'Divisions'}
+														{noPlayoffDivisions.map((d) => d.name).join(', ')}
+														{noPlayoffDivisions.length === 1 ? 'has' : 'have'} fewer than 4 teams, so
+														4-team playoffs won’t run there.
+													</p>
+												</div>
+											{/if}
+										</div>
+									{/if}
 								</div>
 							</div>
 						{/if}
