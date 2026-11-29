@@ -1,1 +1,0 @@
-import{t as e}from"../chunks/DK3Fl9T5.js";import{r as t}from"../chunks/BuFlayix.js";import{n}from"../chunks/D9m2Blmz.js";function r(e,n){throw new t(e,n.toString())}var i=e({load:()=>a,prerender:()=>!1}),a=({params:e})=>{r(307,n(e.code))};export{i as universal};
