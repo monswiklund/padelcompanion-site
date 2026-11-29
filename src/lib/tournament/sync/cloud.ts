@@ -1,4 +1,5 @@
 import type { ScoreReport } from '../scoring/playerReports';
+import { normalizeTournamentState } from '../core/normalization';
 import {
 	createTournamentSnapshot,
 	parseTournamentSnapshot,
@@ -55,10 +56,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 		throw new Error('Tournament sync API is not configured');
 	}
 
+	const isGet = !init?.method || init.method.toUpperCase() === 'GET';
+	const timeoutSignal =
+		typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+			? AbortSignal.timeout(12000)
+			: undefined;
+	const signal =
+		init?.signal && timeoutSignal && typeof AbortSignal.any === 'function'
+			? AbortSignal.any([init.signal, timeoutSignal])
+			: (init?.signal ?? timeoutSignal);
+
 	let response: Response;
 	try {
 		response = await fetch(`${apiBase}${path}`, {
 			...init,
+			...(isGet ? { cache: 'no-store' as RequestCache } : {}),
+			...(signal ? { signal } : {}),
 			headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) }
 		});
 	} catch {
@@ -101,7 +114,13 @@ export const CloudService = {
 	},
 
 	restoreState(snapshot: TournamentSnapshot): Partial<TournamentState> {
-		return restoreTournamentStateFromSnapshot(snapshot);
+		const restored = restoreTournamentStateFromSnapshot(snapshot);
+		try {
+			return normalizeTournamentState(restored as TournamentState);
+		} catch (error) {
+			console.warn('[CloudService] Failed to normalize restored state:', error);
+			return restored;
+		}
 	},
 
 	parseSnapshot(input: string | TournamentSnapshot): TournamentSnapshot {
@@ -177,8 +196,7 @@ export const CloudService = {
 
 	async getSession(shareCode: string): Promise<TournamentSnapshot> {
 		const response = await request<TournamentSessionResponse>(
-			`/tournament-sessions/${encodeURIComponent(shareCode)}`,
-			{ cache: 'no-store', signal: AbortSignal.timeout(12000) }
+			`/tournament-sessions/${encodeURIComponent(shareCode)}`
 		);
 		return parseTournamentSnapshot(response.snapshot);
 	}

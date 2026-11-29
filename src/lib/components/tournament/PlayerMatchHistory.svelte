@@ -31,15 +31,20 @@
 				}))
 				.filter(
 					(match) =>
-						match.team1.some((p) => p.id === playerId) || match.team2.some((p) => p.id === playerId)
+						match.team1.some((p) => String(p.id) === String(playerId)) ||
+						match.team2.some((p) => String(p.id) === String(playerId))
 				)
 		)
 	);
 
-	function getMatchResult(match: any) {
+	function getMatchResult(match: {
+		score1?: number | null;
+		score2?: number | null;
+		team1: { id: string | number }[];
+	}) {
 		if (match.score1 == null || match.score2 == null) return 'upcoming';
 
-		const isTeam1 = match.team1.some((p: any) => p.id === playerId);
+		const isTeam1 = match.team1.some((p) => String(p.id) === String(playerId));
 		const playerScore = isTeam1 ? match.score1 : match.score2;
 		const opponentScore = isTeam1 ? match.score2 : match.score1;
 
@@ -103,8 +108,9 @@
 									</p>
 								</div>
 								<Dialog.Close
+									type="button"
 									aria-label="Close match history"
-									class="control-button control-ghost control-icon flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
+									class="control-button control-ghost control-icon flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 								>
 									<span class="text-lg"><Icons name="x" size={16} /></span>
 								</Dialog.Close>
@@ -115,13 +121,14 @@
 								{#if playerMatches.length === 0}
 									<div class="py-20 text-center">
 										<p class="text-xs font-semibold tracking-normal text-muted-foreground">
-											No battle data recorded
+											No matches played yet
 										</p>
 									</div>
 								{:else}
-									{#each playerMatches as match}
+									{#each playerMatches as match (`${match.roundIdx}-${match.matchIdx}`)}
 										{@const result = getMatchResult(match)}
-										{@const isTeam1 = match.team1.some((p) => p.id === playerId)}
+										{@const isTeam1 = match.team1.some((p) => String(p.id) === String(playerId))}
+										{@const ownTeam = isTeam1 ? match.team1 : match.team2}
 										{@const opponent = isTeam1 ? match.team2 : match.team1}
 										{@const playerScore = isTeam1 ? match.score1 : match.score2}
 										{@const opponentScore = isTeam1 ? match.score2 : match.score1}
@@ -131,7 +138,7 @@
 										<div
 											class="group space-y-4 rounded-xl border border-border bg-card/60 p-5 transition-all hover:bg-foreground/5"
 										>
-											<div class="flex items-center justify-between">
+											<div class="flex items-center justify-between gap-2">
 												<span
 													class="text-xs font-semibold tracking-normal text-muted-foreground transition-colors group-hover:text-muted-foreground"
 												>
@@ -139,7 +146,7 @@
 												</span>
 												<span
 													class={cn(
-														'rounded-lg border px-3 py-1 text-xs font-semibold tracking-normal  transition-all',
+														'rounded-lg border px-3 py-1 text-xs font-semibold tracking-normal transition-all',
 														resultColors[result]
 													)}
 												>
@@ -147,10 +154,18 @@
 												</span>
 											</div>
 
-											<div class="flex items-center justify-between gap-6">
-												<div class="flex-1 text-center font-display">
-													<p class="text-xs font-semibold tracking-normal text-foreground">
-														{playerName}
+											<div class="flex items-center justify-between gap-4 sm:gap-6">
+												<div class="min-w-0 flex-1 text-center font-display">
+													<p class="text-xs tracking-normal break-words">
+														{#each ownTeam as teammate, idx (teammate.id)}
+															{#if idx > 0}<span class="text-muted-foreground"> / </span>{/if}
+															<span
+																class={String(teammate.id) === String(playerId)
+																	? 'font-bold text-foreground'
+																	: 'font-medium text-muted-foreground'}
+																>{teammate.name}</span
+															>
+														{/each}
 													</p>
 												</div>
 
@@ -184,14 +199,14 @@
 													{:else}
 														<span
 															class="text-xs font-semibold tracking-normal text-muted-foreground"
-															>WAITING</span
+															>Upcoming</span
 														>
 													{/if}
 												</div>
 
-												<div class="flex-1 text-center font-display">
+												<div class="min-w-0 flex-1 text-center font-display">
 													<p
-														class="truncate text-xs font-semibold tracking-normal text-muted-foreground transition-colors group-hover:text-foreground/65"
+														class="text-xs font-semibold tracking-normal break-words text-muted-foreground transition-colors group-hover:text-foreground/75"
 													>
 														{opponent.map((p) => p.name).join(' / ')}
 													</p>
@@ -204,12 +219,11 @@
 
 							<!-- Footer -->
 							<div class="flex justify-center border-t border-border bg-foreground/[0.01] p-5">
-								<Dialog.Close>
-									<button
-										class="text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
-									>
-										CLOSE RECORD
-									</button>
+								<Dialog.Close
+									type="button"
+									class="control-button control-ghost min-h-11 px-4 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
+								>
+									Close
 								</Dialog.Close>
 							</div>
 						</GlassCard>
@@ -228,7 +242,7 @@
 		background: transparent;
 	}
 	.custom-scrollbar::-webkit-scrollbar-thumb {
-		background: rgba(255, 255, 255, 0.1);
+		background: var(--border);
 		border-radius: 10px;
 	}
 </style>

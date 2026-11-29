@@ -3,7 +3,6 @@
 	import { renderSVG } from 'uqr';
 	import QrCode from '@lucide/svelte/icons/qr-code';
 	import UserPlus from '@lucide/svelte/icons/user-round-plus';
-	import { Popover, Slider } from 'bits-ui';
 	import CourtViewSwitch from './CourtViewSwitch.svelte';
 	import Schedule from './Schedule.svelte';
 	import Leaderboard from './Leaderboard.svelte';
@@ -37,6 +36,7 @@
 	import { fade } from 'svelte/transition';
 	import { getEstimatedRoundStartRelativeLabel } from '$lib/tournament/ui/components/scheduleTiming';
 	import { rankedStandings } from '$lib/tournament/scoring/playerStats';
+	import type { WCSideState } from '$lib/tournament/winnersCourt/winnersCourtCore';
 	import { getCourtDisplayName } from '$lib/tournament/courtNames';
 
 	let courtView = $state(false);
@@ -47,14 +47,25 @@
 	const courts = $derived(
 		ts.format === 'division'
 			? (ts.divisions || []).reduce((sum, division) => sum + Math.max(1, division.courts ?? 0), 0)
-			: ts.courts
+			: ts.format === 'winners-court'
+				? Object.values<WCSideState>(ts.winnersCourt?.sides ?? {}).reduce(
+						(sum, pool) => sum + (pool?.courts?.length ?? 0),
+						0
+					) || ts.courts
+				: ts.courts
 	);
 	const scoringMode = $derived(ts.scoringMode);
 
-	let showSettings = $state(false);
 	let isSyncing = $state(false);
 	let isAutoSyncing = $state(false);
 	let lastAutoSyncPayload = '';
+	let autoSyncSeq = 0;
+	let activeAutoSyncController: AbortController | null = null;
+	let activeAutoSyncPromise: Promise<void> | null = null;
+	let autoSyncRetryCount = 0;
+	const MAX_AUTO_SYNC_RETRIES = 2;
+	let appliedReportCount = $state(0);
+	let lastAppliedReportLabel = $state('');
 	let cloudLink = $state<TournamentCloudLink | null>(null);
 	let historyPlayer = $state<{ id: string; name: string } | null>(null);
 
@@ -105,6 +116,17 @@
 
 	// Derivations for the Live Sidebar
 	const activeRound = $derived(ts.schedule[ts.schedule.length - 1]);
+	const gridCourts = $derived(
+		format === 'winners-court'
+			? Math.max(
+					0,
+					...Object.values<WCSideState>(ts.winnersCourt?.sides ?? {}).map(
+						(pool) => pool.courts.length
+					)
+				)
+			: courts
+	);
+	const columns = $derived(Math.min(ts.gridColumns, gridCourts, 4));
 	const activeByes = $derived(activeRound?.byes || []);
 
 	const allRounds = $derived(ts.allRounds);
@@ -123,6 +145,31 @@
 	}
 
 	const compactLeaderboard = $derived(rankedStandings(ts));
+	const compactDivisionGroups = $derived.by(() => {
+		if (format !== 'division') return [];
+		const groups = new Map<
+			string,
+			{ id: string; name: string; order: number; players: typeof compactLeaderboard }
+		>();
+		for (const player of compactLeaderboard) {
+			const pAny = player as { divisionId?: string; division?: string };
+			const divConfig =
+				ts.divisions?.find((d) => d.id === pAny.divisionId) ??
+				ts.divisions?.find((d) => d.name === pAny.division);
+			const key = divConfig?.id ?? pAny.divisionId ?? pAny.division ?? 'A';
+			const name = divConfig?.name ?? pAny.division ?? key;
+			const order = divConfig?.order ?? Number.MAX_SAFE_INTEGER;
+			let group = groups.get(key);
+			if (!group) {
+				group = { id: key, name, order, players: [] };
+				groups.set(key, group);
+			}
+			group.players.push(player);
+		}
+		return Array.from(groups.values()).sort(
+			(a, b) => a.order - b.order || a.name.localeCompare(b.name)
+		);
+	});
 
 	function handleReset() {
 		showConfirmModal(
@@ -130,19 +177,11 @@
 			'This will clear all scores and rounds. Players will remain. Continue?',
 			'Reset',
 			() => {
-				tournament.snapshot();
-				tournament.updateField('completedAt', null);
-				tournament.updateField('tournamentId', undefined);
-				tournament.updateField('schedule', []);
-				tournament.updateField('currentRound', 0);
-				tournament.updateField('leaderboard', []);
-				tournament.updateField('allRounds', null);
-				tournament.updateField('isLocked', false);
-				tournament.updateField('hideLeaderboard', true);
-				tournament.updateField('manualByes', []);
-				tournament.updateField('winnersCourt', null);
-				tournament.updateField('bracket', null);
-				tournament.save();
+				tournament.resetTournament();
+				cloudLink = null;
+				lastAutoSyncPayload = '';
+				appliedReportCount = 0;
+				lastAppliedReportLabel = '';
 				showToast('Tournament reset');
 			}
 		);
@@ -175,7 +214,12 @@
 					showToast('Tournament renamed');
 				}
 			},
-			tournamentName || 'Unnamed Tournament'
+			'',
+			{
+				initialValue: tournamentName || '',
+				inputLabel: 'Tournament name',
+				confirmText: 'Save'
+			}
 		);
 	}
 
@@ -183,7 +227,7 @@
 	$effect(() => {
 		const code = cloudLink?.shareCode;
 		const id = ts.tournamentId;
-		if (!code || !id || ts.completedAt) return;
+		if (!code || !id || ts.completedAt || ts.allowPlayerReports === false) return;
 		let active = true;
 		let timer: number;
 		const applied = new Set<string>();
@@ -196,23 +240,37 @@
 					if (applied.has(report.key)) continue;
 					const match = currentReportingMatches(ts).find((m) => m.key === report.key);
 					if (!match || !canReport(match) || reportError(match, report)) continue;
-					if (ts.format === 'bracket')
+					if (ts.format === 'bracket') {
 						tournament.updateBracketResult(match.index, report.score1, report.score2);
-					else if (match.pool != null)
+					} else if (match.pool != null) {
 						tournament.updateWinnersCourtResult(
 							match.pool,
 							match.index,
 							report.score1 === 1 ? 1 : 2
 						);
-					else {
-						tournament.snapshot();
-						Object.assign(ts.schedule.at(-1)!.matches[match.index], {
-							score1: report.score1,
-							score2: report.score2
-						});
-						tournament.save();
+					} else {
+						const roundIdx = ts.schedule.length - 1;
+						const targetMatch = ts.schedule[roundIdx]?.matches[match.index];
+						if (targetMatch) {
+							tournament.updateMatchScore(roundIdx, match.index, {
+								...targetMatch,
+								score1: report.score1,
+								score2: report.score2
+							});
+						}
 					}
 					applied.add(report.key);
+					appliedReportCount += 1;
+					const matchNames = `${match.team1.map((p) => p.name).join(' / ')} vs ${match.team2.map((p) => p.name).join(' / ')}`;
+					const scoreLabel =
+						match.pool != null
+							? `Team ${report.score1 === 1 ? 1 : 2} won`
+							: `${report.score1}–${report.score2}`;
+					lastAppliedReportLabel = `${matchNames} (${scoreLabel})`;
+					showToast('Player score applied', {
+						type: 'info',
+						detail: lastAppliedReportLabel
+					});
 				}
 				for (const key of applied) if (!reports.some((r) => r.key === key)) applied.delete(key);
 			} catch {
@@ -237,7 +295,18 @@
 			tiebreaker: ts.tiebreaker,
 			currentRound: ts.currentRound,
 			roundStartedAt: ts.roundStartedAt,
-			timer: ts.timer,
+			timer: {
+				duration: ts.timer.duration,
+				isRunning: ts.timer.isRunning,
+				status: ts.timer.status,
+				endsAt: ts.timer.endsAt ?? null,
+				remainingSeconds: ts.timer.isRunning ? null : ts.timer.remainingSeconds
+			},
+			divisions: ts.divisions,
+			divisionCourtNames: ts.divisionCourtNames,
+			customCourtNames: ts.customCourtNames,
+			courtFormat: ts.courtFormat,
+			allowPlayerReports: ts.allowPlayerReports ?? true,
 			winnersCourt: ts.winnersCourt,
 			bracket: ts.bracket,
 			tournamentName: ts.tournamentName,
@@ -251,34 +320,117 @@
 		const existingLink = cloudLink;
 		const id = ts.tournamentId;
 		const payload = autoSyncPayload;
-		if (!id || !existingLink?.editToken || !ts.players.length || isSyncing) return;
+		if (!id || !existingLink?.editToken || !ts.players.length || isSyncing) {
+			isAutoSyncing = false;
+			return;
+		}
 
-		if (payload === lastAutoSyncPayload) return;
+		if (payload === lastAutoSyncPayload) {
+			isAutoSyncing = false;
+			return;
+		}
 
+		const syncId = id;
+		const syncLink = existingLink;
+		const seq = ++autoSyncSeq;
+		const controller = new AbortController();
+		activeAutoSyncController?.abort();
+		activeAutoSyncController = controller;
+		const snapshotState = JSON.parse(JSON.stringify(ts));
 		isAutoSyncing = true;
-		const timeout = window.setTimeout(async () => {
-			try {
-				const summary = await CloudService.updateSession(
-					existingLink.sessionId,
-					existingLink.editToken || '',
-					ts as any
-				);
-				saveTournamentCloudLink(id, {
-					sessionId: summary.id,
-					shareCode: summary.shareCode,
-					editToken: summary.editToken,
-					updatedAt: summary.updatedAt
-				});
-				if (!mounted || ts.tournamentId !== id) return;
-				lastAutoSyncPayload = payload;
-			} catch {
-				showToast('Cloud auto-sync failed', 'error');
-			} finally {
-				isAutoSyncing = false;
-			}
-		}, 1200);
+		let timeout: number | undefined;
+		let retryTimer: number | undefined;
 
-		return () => window.clearTimeout(timeout);
+		const schedulePush = (delayMs: number) => {
+			timeout = window.setTimeout(async () => {
+				if (
+					controller.signal.aborted ||
+					seq !== autoSyncSeq ||
+					!mounted ||
+					ts.tournamentId !== syncId
+				) {
+					if (seq === autoSyncSeq) isAutoSyncing = false;
+					return;
+				}
+				if (activeAutoSyncPromise) {
+					await activeAutoSyncPromise.catch(() => {});
+				}
+				if (
+					controller.signal.aborted ||
+					seq !== autoSyncSeq ||
+					!mounted ||
+					ts.tournamentId !== syncId
+				) {
+					if (seq === autoSyncSeq) isAutoSyncing = false;
+					return;
+				}
+				const run = (async () => {
+					try {
+						const summary = await CloudService.updateSession(
+							syncLink.sessionId,
+							syncLink.editToken || '',
+							snapshotState
+						);
+						if (
+							controller.signal.aborted ||
+							seq !== autoSyncSeq ||
+							!mounted ||
+							ts.tournamentId !== syncId
+						) {
+							return;
+						}
+						const nextLink: TournamentCloudLink = {
+							sessionId: summary.id,
+							shareCode: summary.shareCode,
+							editToken: summary.editToken ?? syncLink.editToken,
+							updatedAt: summary.updatedAt
+						};
+						saveTournamentCloudLink(syncId, nextLink);
+						lastAutoSyncPayload = payload;
+						autoSyncRetryCount = 0;
+						cloudLink = nextLink;
+						isAutoSyncing = false;
+					} catch {
+						if (
+							controller.signal.aborted ||
+							seq !== autoSyncSeq ||
+							!mounted ||
+							ts.tournamentId !== syncId
+						) {
+							return;
+						}
+						if (autoSyncRetryCount < MAX_AUTO_SYNC_RETRIES) {
+							autoSyncRetryCount += 1;
+							retryTimer = window.setTimeout(() => {
+								if (!controller.signal.aborted && seq === autoSyncSeq) {
+									schedulePush(0);
+								}
+							}, 1500 * autoSyncRetryCount);
+						} else {
+							autoSyncRetryCount = 0;
+							isAutoSyncing = false;
+							showToast('Cloud auto-sync failed', 'error');
+						}
+					}
+				})();
+				activeAutoSyncPromise = run;
+				await run.finally(() => {
+					if (activeAutoSyncPromise === run) activeAutoSyncPromise = null;
+				});
+			}, delayMs);
+		};
+
+		schedulePush(1200);
+
+		return () => {
+			if (timeout !== undefined) window.clearTimeout(timeout);
+			if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+			controller.abort();
+			if (activeAutoSyncController === controller) {
+				activeAutoSyncController = null;
+			}
+			isAutoSyncing = false;
+		};
 	});
 
 	function handleAddLatePlayer() {
@@ -317,7 +469,11 @@
 			},
 			format === 'winners-court'
 				? 'They will join the queue for the next rotation.'
-				: 'They enter the rotation for the next round with 0 points.'
+				: 'They enter the rotation for the next round with 0 points.',
+			{
+				inputLabel: isTeamMode ? 'Team name' : 'Player name',
+				confirmText: 'Add'
+			}
 		);
 	}
 
@@ -332,8 +488,13 @@
 			return;
 		}
 
+		autoSyncSeq += 1;
+		activeAutoSyncController?.abort();
 		isSyncing = true;
 		try {
+			if (activeAutoSyncPromise) {
+				await activeAutoSyncPromise.catch(() => {});
+			}
 			await loadCloudLink();
 			const id = ts.tournamentId;
 			if (!mounted || !id) return;
@@ -350,11 +511,12 @@
 			saveTournamentCloudLink(id, {
 				sessionId: summary.id,
 				shareCode: summary.shareCode,
-				editToken: summary.editToken,
+				editToken: summary.editToken ?? existingLink?.editToken,
 				updatedAt: summary.updatedAt
 			});
 			if (!mounted || ts.tournamentId !== id) return;
 			lastAutoSyncPayload = payload;
+			autoSyncRetryCount = 0;
 			cloudLink = getTournamentCloudLink(id);
 
 			if (!copyLink) return;
@@ -407,6 +569,29 @@
 			<div class="clock-sharing">
 				{#if !ts.completedAt}<MatchTimer />{/if}
 				<div class="share-actions">
+					{#if appliedReportCount > 0 && !ts.completedAt}
+						<span
+							title={lastAppliedReportLabel}
+							class="inline-flex min-h-11 items-center rounded-md border border-border bg-mint px-2.5 text-xs font-semibold text-foreground"
+						>
+							{appliedReportCount} {appliedReportCount === 1 ? 'report' : 'reports'} applied
+						</span>
+					{/if}
+					{#if !ts.completedAt}
+						<button
+							type="button"
+							class="control-button control-ghost min-h-11 px-2.5 text-xs font-semibold"
+							aria-pressed={ts.allowPlayerReports !== false}
+							onclick={() =>
+								tournament.updateField(
+									'allowPlayerReports',
+									ts.allowPlayerReports === false
+								)}
+							title="Allow or pause player score reporting"
+						>
+							Reports: {ts.allowPlayerReports !== false ? 'On' : 'Off'}
+						</button>
+					{/if}
 					<button
 						type="button"
 						class="match-tool qr-trigger"
@@ -445,77 +630,16 @@
 						aria-label="Add late player"><UserPlus size={18} />Add player</button
 					>
 				{/if}
-				<Popover.Root bind:open={showSettings}>
-					<Popover.Trigger
-						class="match-tool"
-						title="Display preferences"
-						aria-label="Display preferences"
-					>
-						<Icons name="settings" size={18} />Display
-					</Popover.Trigger>
-					<Popover.Portal>
-						<Popover.Content
-							side="top"
-							align="end"
-							sideOffset={6}
-							class="animate-in fade-in z-[500] max-h-[80dvh] w-[calc(100vw-2rem)] max-w-80 overflow-y-auto border border-foreground bg-popover p-6 text-popover-foreground shadow-lg duration-150"
-						>
-							<div class="space-y-10">
-								<div class="space-y-6">
-									<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
-										Grid Configuration
-									</h4>
-									<div class="grid grid-cols-5 gap-2 border border-border bg-muted/40 p-2">
-										{#each [0, 1, 2, 3, 4] as num}
-											<button
-												type="button"
-												onclick={() => tournament.updateField('gridColumns', num)}
-												class={cn(
-													'h-[48px] cursor-pointer text-xs font-semibold transition-colors',
-													ts.gridColumns === num
-														? 'bg-mint text-foreground shadow-xl'
-														: 'text-muted-foreground hover:text-foreground'
-												)}
-											>
-												{num === 0 ? 'AUTO' : num}
-											</button>
-										{/each}
-									</div>
-								</div>
-
-								<div class="space-y-6">
-									<div class="flex items-center justify-between">
-										<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
-											Display Scale
-										</h4>
-										<span class="text-xs font-semibold tracking-normal text-foreground"
-											>{ts.textSize}%</span
-										>
-									</div>
-									<Slider.Root
-										type="single"
-										value={ts.textSize}
-										onValueChange={(v) => tournament.updateField('textSize', v)}
-										min={50}
-										max={350}
-										step={10}
-										class="relative flex w-full touch-none items-center py-2 select-none"
-									>
-										<span
-											class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-foreground/10"
-										>
-											<Slider.Range class="absolute h-full bg-foreground" />
-										</span>
-										<Slider.Thumb
-											index={0}
-											class="block h-6 w-6 cursor-pointer rounded-full bg-foreground shadow-sm transition-transform outline-none active:scale-95"
-										/>
-									</Slider.Root>
-								</div>
-							</div>
-						</Popover.Content>
-					</Popover.Portal>
-				</Popover.Root>
+				<button
+					type="button"
+					class="match-tool"
+					popovertarget="display-preferences"
+					aria-haspopup="dialog"
+					title="Display preferences"
+					aria-label="Display preferences"
+				>
+					<Icons name="settings" size={18} />Display
+				</button>
 				{#if !ts.completedAt}
 					<button
 						type="button"
@@ -557,12 +681,12 @@
 		<div class="event-line">
 			<span class:live={!ts.completedAt}>{ts.completedAt ? 'Tournament completed' : 'Live'}</span
 			><span
-				><span>{formatLabel}</span> · {courts}
-				{courts === 1 ? 'court' : 'courts'} · {scoringLabel}</span
+				><span>{formatLabel}</span>{#if format !== 'bracket'} · {courts}
+					{courts === 1 ? 'court' : 'courts'}{/if}{#if format !== 'winners-court' && format !== 'bracket'} · {scoringLabel}{/if}</span
 			>
 		</div>
 		<h1 class="section-heading">
-			<button type="button" onclick={handleRename} title="Rename tournament"
+			<button type="button" class="min-h-11" onclick={handleRename} title="Rename tournament"
 				>{activeTournamentName(tournamentName, format)}</button
 			>
 		</h1>
@@ -575,7 +699,14 @@
 		</nav>
 	</header>
 	<!-- Main View Area -->
-	<div id="current-matches" class="space-y-8">
+	<div
+		id="current-matches"
+		class="space-y-8"
+		style:--match-scale={ts.textSize / 100}
+		style:--match-columns={columns > 0
+			? `repeat(${columns}, minmax(0, 1fr))`
+			: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))'}
+	>
 		<CourtViewSwitch bind:courtView />
 		{#if format === 'bracket'}
 			<div transition:fade={{ duration: 600 }}>
@@ -627,7 +758,7 @@
 								<div
 									class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs font-semibold tracking-normal text-foreground"
 								>
-									{#each activeByes as p, bIdx}
+									{#each activeByes as p, bIdx (p.id)}
 										{#if bIdx > 0}
 											<span class="text-muted-foreground select-none">•</span>
 										{/if}
@@ -655,69 +786,100 @@
 								<Icons name="trophy" size={16} class="text-accent-ink" />
 							</div>
 
-							<div class="overflow-x-auto pr-1">
-								<table class="w-full">
-									<thead>
-										<tr
-											class="border-b border-border text-left text-xs font-semibold tracking-normal text-muted-foreground"
-										>
-											<th class="w-12 py-2 text-center">Rank</th>
-											<th class="py-2">Player / Team</th>
-											<th class="w-16 py-2 text-right text-accent-ink">MP</th>
-											<th class="w-12 py-2 text-right">Wins</th>
-										</tr>
-									</thead>
-									<tbody>
-										{#each compactLeaderboard.slice(0, 8) as player}
-											<tr
-												class="group/row cursor-pointer border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.04]"
-												onclick={() => (historyPlayer = { id: player.id, name: player.name })}
-											>
-												<td class="py-3 text-center">
-													<span
-														class={cn(
-															'inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-semibold',
-															!ts.hideLeaderboard && player.currentRank === 1
-																? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
-																: !ts.hideLeaderboard && player.currentRank === 2
-																	? 'bg-foreground/20 text-foreground'
-																	: !ts.hideLeaderboard && player.currentRank === 3
-																		? 'bg-foreground/10 text-foreground/60'
-																		: 'bg-foreground/[0.03] text-muted-foreground'
-														)}
+							{#if ts.hideLeaderboard}
+								<div
+									class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/60 px-3 py-2.5 text-xs"
+								>
+									<span class="font-semibold text-muted-foreground">
+										Standings are hidden for spectators
+									</span>
+									<button
+										type="button"
+										class="control-button control-secondary min-h-11 px-3 text-xs font-semibold"
+										onclick={() => tournament.updateField('hideLeaderboard', false)}
+									>
+										Show standings
+									</button>
+								</div>
+							{/if}
+
+							<div class="space-y-5">
+								{#each compactDivisionGroups as divGroup (divGroup.id)}
+									<div class="space-y-2">
+										<h4 class="text-xs font-semibold tracking-normal text-muted-foreground">
+											Division {divGroup.name}
+										</h4>
+										<div class="overflow-x-auto pr-1">
+											<table class="w-full">
+												<thead>
+													<tr
+														class="border-b border-border text-left text-xs font-semibold tracking-normal text-muted-foreground"
 													>
-														{ts.hideLeaderboard ? '–' : player.currentRank}
-													</span>
-												</td>
-												<td
-													class="max-w-[180px] py-3 text-xs font-semibold tracking-normal break-words text-foreground transition-colors group-hover/row:text-accent-ink"
-												>
-													{player.name} · {player.division || 'A'}
-												</td>
-												<td
-													class="py-3 text-right text-xs font-semibold text-accent-ink tabular-nums"
-												>
-													{ts.hideLeaderboard ? '–' : (player.matchPoints ?? 0)}
-												</td>
-												<td
-													class="py-3 text-right text-xs font-semibold text-muted-foreground tabular-nums"
-												>
-													{ts.hideLeaderboard ? '–' : player.wins}
-												</td>
-											</tr>
-										{/each}
-									</tbody>
-								</table>
+														<th scope="col" class="w-12 py-2 text-center">Rank</th>
+														<th scope="col" class="py-2">Team</th>
+														<th scope="col" class="w-14 py-2 text-right text-accent-ink">MP</th>
+														<th scope="col" class="w-12 py-2 text-right">W</th>
+													</tr>
+												</thead>
+												<tbody>
+													{#each divGroup.players as player, idx (player.id)}
+														{@const rank = ts.hideLeaderboard ? idx + 1 : player.currentRank}
+														<tr
+															class="group/row border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.04]"
+														>
+															<td class="py-2 text-center">
+																<span
+																	class={cn(
+																		'inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-semibold',
+																		!ts.hideLeaderboard && rank === 1
+																			? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
+																			: !ts.hideLeaderboard && rank === 2
+																				? 'bg-foreground/20 text-foreground'
+																				: !ts.hideLeaderboard && rank === 3
+																					? 'bg-foreground/10 text-foreground/80'
+																					: 'bg-foreground/[0.03] text-muted-foreground'
+																	)}
+																>
+																	{ts.hideLeaderboard ? '–' : rank}
+																</span>
+															</td>
+															<td class="max-w-[180px] py-1">
+																<button
+																	type="button"
+																	onclick={() =>
+																		(historyPlayer = { id: player.id, name: player.name })}
+																	class="min-h-11 w-full cursor-pointer text-left text-xs font-semibold tracking-normal break-words text-foreground transition-colors hover:text-accent-ink group-hover/row:text-accent-ink"
+																>
+																	{player.name}
+																</button>
+															</td>
+															<td
+																class="py-2 text-right text-xs font-semibold text-accent-ink tabular-nums"
+															>
+																{ts.hideLeaderboard ? '–' : (player.matchPoints ?? 0)}
+															</td>
+															<td
+																class="py-2 text-right text-xs font-semibold text-muted-foreground tabular-nums"
+															>
+																{ts.hideLeaderboard ? '–' : player.wins}
+															</td>
+														</tr>
+													{/each}
+												</tbody>
+											</table>
+										</div>
+									</div>
+								{/each}
 							</div>
 
 							<div
 								class="flex items-center justify-between border-t border-border pt-3 text-xs font-semibold tracking-normal"
 							>
-								<span class="text-muted-foreground">{compactLeaderboard.length} Players Active</span
+								<span class="text-muted-foreground">{compactLeaderboard.length} Teams Active</span
 								>
 								<a
 									href="#leaderboard-full"
-									class="cursor-pointer text-accent-ink transition-colors hover:text-foreground"
+									class="inline-flex min-h-11 cursor-pointer items-center gap-1 text-accent-ink transition-colors hover:text-foreground"
 									onclick={(e) => {
 										e.preventDefault();
 										const el = document.querySelector('.leaderboard-section');
@@ -744,10 +906,10 @@
 								</div>
 
 								<div class="custom-scrollbar max-h-[460px] space-y-6 overflow-y-auto pr-1">
-									{#each upcomingRounds as round}
+									{#each upcomingRounds as round (round.number)}
 										<div class="space-y-2">
 											<div class="flex items-center justify-between border-b border-border pb-1">
-												<span class="text-xs font-semibold tracking-normal text-foreground/60"
+												<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 													>{round.name || `Round ${round.number}`}</span
 												>
 												<span class="text-xs font-semibold tracking-normal text-accent-ink">
@@ -756,7 +918,7 @@
 											</div>
 
 											<div class="space-y-0 divide-y divide-border/5">
-												{#each round.matches as match}
+												{#each round.matches as match, mIdx (`${round.number}-${match.court}-${mIdx}`)}
 													{@const matchDivision =
 														format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
 													<div class="flex items-center justify-between gap-3 py-2.5">
@@ -765,12 +927,12 @@
 														>
 															<span>{getCourtName(match.court, matchDivision)}</span>
 															{#if matchDivision}
-																<span class="text-accent/60">({matchDivision})</span>
+																<span class="text-accent-ink">({matchDivision})</span>
 															{/if}
 														</div>
 
 														<div
-															class="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs font-bold tracking-normal text-foreground/75"
+															class="grid min-w-0 flex-1 grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs font-bold tracking-normal text-foreground/85"
 														>
 															<span class="text-right break-words"
 																>{match.team1.map((p) => p.name).join(' / ')}</span
@@ -803,6 +965,55 @@
 	</div>
 
 	<dialog
+		id="display-preferences"
+		popover="auto"
+		aria-labelledby="display-title"
+		class="fixed inset-0 m-auto h-fit max-h-[85dvh] w-[min(22rem,calc(100%-2rem))] overflow-y-auto rounded-lg border border-border bg-popover p-5 text-popover-foreground shadow-lg"
+	>
+		<div class="mb-4 flex items-center justify-between">
+			<h2 id="display-title" class="font-display text-xl font-semibold">Display preferences</h2>
+			<button
+				type="button"
+				popovertarget="display-preferences"
+				popovertargetaction="hide"
+				class="grid size-11 place-items-center"
+				aria-label="Close display preferences"
+				title="Close display preferences"><Icons name="x" size={18} /></button
+			>
+		</div>
+		{#if format !== 'bracket' && gridCourts > 1}
+			<fieldset class="mb-5 hidden sm:block">
+				<legend class="mb-2 font-semibold">Courts per row</legend>
+				<div class="flex flex-wrap gap-1">
+					{#each [0, 1, 2, 3, 4].slice(0, gridCourts + 1) as num (num)}
+						<button
+							type="button"
+							class="control-button control-secondary min-h-11 min-w-11"
+							aria-pressed={columns === num}
+							onclick={() => tournament.updateField('gridColumns', num)}
+							>{num === 0 ? 'Auto' : num}</button
+						>
+					{/each}
+				</div>
+			</fieldset>
+		{/if}
+		<label for="match-text-size" class="flex justify-between font-semibold"
+			>Match text size
+			<span aria-hidden="true">{ts.textSize}%</span></label
+		>
+		<input
+			id="match-text-size"
+			type="range"
+			min="50"
+			max="350"
+			step="10"
+			value={ts.textSize}
+			aria-valuetext={ts.textSize + '%'}
+			oninput={(event) => tournament.updateField('textSize', event.currentTarget.valueAsNumber)}
+			class="h-11 w-full accent-primary"
+		/>
+	</dialog>
+	<dialog
 		bind:this={qrDialog}
 		onclose={() => qrTrigger?.focus({ preventScroll: true })}
 		aria-labelledby="follow-qr-title"
@@ -832,6 +1043,27 @@
 </div>
 
 <style>
+	#current-matches :global(.padel-court) {
+		font-size: calc(1rem * var(--match-scale));
+		container-type: inline-size;
+		aspect-ratio: auto;
+	}
+	#current-matches :global(.court-half) {
+		min-height: 50cqi;
+	}
+	#display-preferences::backdrop {
+		background: #0004;
+	}
+	#display-preferences button[aria-pressed='true'] {
+		background: var(--primary);
+		color: var(--primary-foreground);
+	}
+	@media (min-width: 640px) {
+		#current-matches :global(.match-grid) {
+			grid-template-columns: var(--match-columns);
+		}
+	}
+
 	#tournament-tools {
 		container-type: inline-size;
 		scroll-margin-top: 5rem;

@@ -3,14 +3,15 @@
 		"target": "ESNext",
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
-		"outDir": "./dist",
-		"rootDir": "./src",
+		"types": ["node"],
+		"noEmit": true,
+		"allowImportingTsExtensions": true,
 		"strict": true,
 		"esModuleInterop": true,
 		"skipLibCheck": true,
 		"forceConsistentCasingInFileNames": true,
 		"resolveJsonModule": true
 	},
-	"include": ["src/**/*"],
+	"include": ["src/**/*", "migrate.ts"],
 	"exclude": ["node_modules", "**/*.test.ts"]
 }

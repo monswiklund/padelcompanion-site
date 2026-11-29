@@ -432,185 +432,186 @@ main {
 	--control-radius: 0.4rem;
 	--control-height: 3rem;
 }
-.control-button {
-	padding: 0.625rem 1rem;
-	min-height: var(--control-height);
-	border-radius: var(--control-radius);
-	font-size: 0.875rem;
-	font-weight: 600;
-	line-height: 1.5;
-	letter-spacing: 0;
-	transition:
-		background-color 150ms ease,
-		border-color 150ms ease,
-		color 150ms ease;
-	box-shadow: none;
+
+@layer components {
+	.control-button {
+		padding: 0.625rem 1rem;
+		min-height: var(--control-height);
+		border-radius: var(--control-radius);
+		font-size: 0.875rem;
+		font-weight: 600;
+		line-height: 1.5;
+		letter-spacing: 0;
+		transition:
+			background-color 150ms ease,
+			border-color 150ms ease,
+			color 150ms ease;
+		box-shadow: none;
+	}
+	.control-primary {
+		border: 1px solid var(--accent);
+		background: var(--accent);
+		color: var(--accent-foreground);
+	}
+	.control-primary:hover:not(:disabled) {
+		border-color: var(--accent-ink);
+		background: var(--accent-dark);
+		color: var(--accent-foreground);
+	}
+	.control-secondary {
+		border: 1px solid var(--border);
+		background: var(--card);
+		color: var(--foreground);
+	}
+	.control-secondary:hover:not(:disabled),
+	.control-ghost:hover:not(:disabled) {
+		background: var(--muted);
+		color: var(--foreground);
+	}
+	.control-ghost {
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--muted-foreground);
+	}
+	.control-danger {
+		border: 1px solid var(--border);
+		background: var(--card);
+		color: var(--destructive);
+	}
+	.control-danger:hover:not(:disabled) {
+		background: var(--peach);
+	}
+	.control-icon {
+		padding: 0;
+		min-height: 2.75rem;
+		font-size: 0.875rem;
+	}
+	.control-field,
+	.control-score {
+		min-width: 0;
+		min-height: var(--control-height);
+		border: 1px solid var(--border);
+		border-radius: var(--control-radius);
+		background: var(--input);
+		color: var(--foreground);
+		font-size: 1rem;
+		font-weight: 400;
+		line-height: 1.5;
+		letter-spacing: 0;
+		caret-color: var(--accent-ink);
+		transition:
+			border-color 150ms ease,
+			background-color 150ms ease;
+	}
+	.control-field {
+		padding: 0.625rem 0.875rem;
+	}
+	.control-search {
+		padding-inline: 3rem;
+	}
+	.control-select {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		text-align: left;
+	}
+	.control-inline {
+		min-height: var(--control-height);
+		border-radius: var(--control-radius);
+		font-size: max(1rem, 1em);
+		caret-color: var(--accent-ink);
+	}
+	.control-score {
+		width: 3rem;
+		height: 3rem;
+		font: 700 1.75rem/1 var(--font-display);
+		font-variant-numeric: tabular-nums;
+		border-color: var(--muted-foreground);
+	}
+	.control-field:focus,
+	.control-score:focus {
+		border-color: var(--ring);
+		background: var(--input);
+	}
+	.control-button:focus-visible,
+	.control-field:focus-visible,
+	.control-inline:focus-visible,
+	.control-score:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 3px;
+	}
+	.control-button:disabled,
+	.control-field:disabled,
+	.control-score:disabled {
+		cursor: not-allowed;
+		opacity: 0.5;
+	}
+	.control-menu {
+		max-width: calc(100vw - 2rem);
+		padding: 0.25rem;
+		border: 1px solid var(--border);
+		border-radius: var(--control-radius);
+		background: var(--popover);
+		color: var(--popover-foreground);
+		font-size: 1rem;
+		overflow-wrap: anywhere;
+		box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 12%, transparent);
+	}
+	.control-option {
+		display: flex;
+		align-items: center;
+		min-height: 2.75rem;
+		padding: 0.625rem 0.875rem;
+		border-radius: 0.5rem;
+		font-weight: 400;
+		color: var(--popover-foreground);
+	}
+	.control-option[data-highlighted],
+	.control-option[data-selected] {
+		background: var(--mint);
+		color: var(--foreground);
+	}
+	.control-entry {
+		min-height: 3.5rem;
+		padding-right: 4.5rem;
+	}
+	textarea.control-field {
+		min-height: 10rem;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.control-button,
+		.control-field,
+		.control-score {
+			transition: none;
+		}
+	}
+	.control-md {
+		padding: 0.75rem 1.5rem;
+	}
+	.control-lg {
+		padding: 1rem 2rem;
+	}
+	.control-danger-solid {
+		border: 1px solid var(--destructive);
+		background: var(--destructive);
+		color: var(--destructive-foreground);
+	}
+	.control-danger-solid:hover:not(:disabled) {
+		filter: brightness(0.95);
+	}
+
+	/* Keep file-upload labels visually consistent while the native input remains focusable. */
+	.control-upload:focus-within {
+		outline: 2px solid var(--ring);
+		outline-offset: 3px;
+	}
 }
-.control-primary {
-	border: 1px solid var(--accent);
-	background: var(--accent);
-	color: var(--accent-foreground);
-}
-.control-primary:hover:not(:disabled) {
-	border-color: var(--accent-ink);
-	background: var(--accent-dark);
-	color: var(--accent-foreground);
-}
-.control-secondary {
-	border: 1px solid var(--border);
-	background: var(--card);
-	color: var(--foreground);
-}
-.control-secondary:hover:not(:disabled),
-.control-ghost:hover:not(:disabled) {
-	background: var(--muted);
-	color: var(--foreground);
-}
-.control-ghost {
-	border: 1px solid transparent;
-	background: transparent;
-	color: var(--muted-foreground);
-}
-.control-danger {
-	border: 1px solid var(--border);
-	background: var(--card);
-	color: var(--destructive);
-}
-.control-danger:hover:not(:disabled) {
-	background: var(--peach);
-}
-.control-icon {
-	padding: 0;
-	min-height: 2.75rem;
-	font-size: 0.875rem;
-}
-.control-field,
-.control-score {
-	min-width: 0;
-	min-height: var(--control-height);
-	border: 1px solid var(--border);
-	border-radius: var(--control-radius);
-	background: var(--input);
-	color: var(--foreground);
-	font-size: 1rem;
-	font-weight: 400;
-	line-height: 1.5;
-	letter-spacing: 0;
-	caret-color: var(--accent-ink);
-	transition:
-		border-color 150ms ease,
-		background-color 150ms ease;
-}
-.control-field {
-	padding: 0.625rem 0.875rem;
-}
-.control-search {
-	padding-inline: 3rem;
-}
-.control-select {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-	text-align: left;
-}
-.control-inline {
-	min-height: var(--control-height);
-	border-radius: var(--control-radius);
-	font-size: max(1rem, 1em);
-	caret-color: var(--accent-ink);
-}
-.control-score {
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-}
-.control-field:focus,
-.control-score:focus {
-	border-color: var(--ring);
-	background: var(--input);
-}
-.control-button:focus-visible,
-.control-field:focus-visible,
-.control-inline:focus-visible,
-.control-score:focus-visible {
-	outline: 2px solid var(--ring);
-	outline-offset: 3px;
-}
-.control-button:disabled,
-.control-field:disabled,
-.control-score:disabled {
-	cursor: not-allowed;
-	opacity: 0.5;
-}
-.control-menu {
-	max-width: calc(100vw - 2rem);
-	padding: 0.25rem;
-	border: 1px solid var(--border);
-	border-radius: var(--control-radius);
-	background: var(--popover);
-	color: var(--popover-foreground);
-	font-size: 1rem;
-	overflow-wrap: anywhere;
-	box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 12%, transparent);
-}
-.control-option {
-	display: flex;
-	align-items: center;
-	min-height: 2.75rem;
-	padding: 0.625rem 0.875rem;
-	border-radius: 0.5rem;
-	font-weight: 400;
-	color: var(--popover-foreground);
-}
-.control-option[data-highlighted],
-.control-option[data-selected] {
-	background: var(--mint);
-	color: var(--foreground);
-}
+
 input[type='range'],
 input[type='checkbox'],
 input[type='radio'] {
 	accent-color: var(--accent-ink);
-}
-
-.control-entry {
-	min-height: 3.5rem;
-	padding-right: 4.5rem;
-}
-textarea.control-field {
-	min-height: 10rem;
-}
-.control-score {
-	width: 3rem;
-	height: 3rem;
-}
-@media (prefers-reduced-motion: reduce) {
-	.control-button,
-	.control-field,
-	.control-score {
-		transition: none;
-	}
-}
-
-.control-md {
-	padding: 0.75rem 1.5rem;
-}
-.control-lg {
-	padding: 1rem 2rem;
-}
-.control-danger-solid {
-	border: 1px solid var(--destructive);
-	background: var(--destructive);
-	color: var(--destructive-foreground);
-}
-.control-danger-solid:hover:not(:disabled) {
-	filter: brightness(0.95);
-}
-
-/* Keep file-upload labels visually consistent while the native input remains focusable. */
-.control-upload:focus-within {
-	outline: 2px solid var(--ring);
-	outline-offset: 3px;
 }
 
 [aria-label='Setup steps'] {
@@ -621,9 +622,4 @@ textarea.control-field {
 	background: var(--primary);
 	color: var(--primary-foreground);
 	border-radius: var(--control-radius);
-}
-.control-score {
-	font: 700 1.75rem/1 var(--font-display);
-	font-variant-numeric: tabular-nums;
-	border-color: var(--muted-foreground);
 }

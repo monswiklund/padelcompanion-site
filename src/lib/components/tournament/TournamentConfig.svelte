@@ -18,7 +18,6 @@
 		maxRepeats: number;
 		pairingStrategy: 'optimal' | 'oneTwo' | 'oneThree' | 'oneFour';
 		strictStrategy: boolean;
-		allowCourtChange: boolean;
 		courtFormat: 'number' | 'court' | 'custom';
 		customCourtNames: string[];
 	}
@@ -29,7 +28,7 @@
 		onChange: (key: keyof TournamentConfigState, value: any) => void;
 	}
 
-	let { config, playerCount, onChange }: Props = $props();
+	const { config, playerCount, onChange }: Props = $props();
 
 	const CONFIG_OPTIONS = {
 		format: [
@@ -78,7 +77,7 @@
 		]
 	};
 
-	let isTeamMex = $derived(config.format === 'teamMexicano');
+	const isTeamMex = $derived(config.format === 'teamMexicano');
 	const matchupPatterns = $derived(
 		isTeamMex
 			? [
@@ -89,15 +88,31 @@
 				]
 			: CONFIG_OPTIONS.pairingStrategy
 	);
-	let isTeam = $derived(config.format === 'team' || isTeamMex);
-	let baseFormat = $derived(
+	const isTeam = $derived(config.format === 'team' || isTeamMex);
+	const baseFormat = $derived(
 		isTeamMex ? 'mexicano' : config.format === 'team' ? 'americano' : config.format
 	);
-	let isMexicano = $derived(config.format === 'mexicano' || config.format === 'teamMexicano');
-	let effectiveMaxCourts = $derived(Math.max(1, Math.floor(playerCount / (isTeam ? 2 : 4))));
+	const isMexicano = $derived(config.format === 'mexicano' || config.format === 'teamMexicano');
+	const effectiveMaxCourts = $derived(Math.max(1, Math.floor(playerCount / (isTeam ? 2 : 4))));
+	const pointStep = $derived(config.scoringMode === 'total' ? 2 : 1);
 
-	function handleFormatChange(f: any) {
-		onChange('format', f);
+	$effect(() => {
+		const minRoster = isTeam ? 2 : 4;
+		if (playerCount >= minRoster && config.courts > effectiveMaxCourts) {
+			onChange('courts', effectiveMaxCourts);
+		}
+	});
+
+	function handleFormatChange(f: 'americano' | 'mexicano') {
+		const nextFormat =
+			f === 'mexicano'
+				? isTeam
+					? 'teamMexicano'
+					: 'mexicano'
+				: isTeam
+					? 'team'
+					: 'americano';
+		onChange('format', nextFormat);
 	}
 
 	function toggleTeamMexicano() {
@@ -142,7 +157,7 @@
 		</div>
 
 		<div class="grid grid-cols-2 gap-2.5">
-			{#each ['americano', 'mexicano'] as f}
+			{#each ['americano', 'mexicano'] as const as f (f)}
 				{@const opt = CONFIG_OPTIONS.format.find((o) => o.value === f)!}
 				{@const isActive = baseFormat === f}
 				<button
@@ -182,10 +197,10 @@
 						checked={isTeam}
 						onCheckedChange={toggleTeamMexicano}
 						aria-label={baseFormat === 'mexicano' ? 'Team Mexicano' : 'Team Americano'}
-						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-card"
+						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-muted"
 					>
 						<Switch.Thumb
-							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-white shadow-lg transition-transform duration-300 data-[state=checked]:translate-x-5"
+							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-muted-foreground shadow-sm transition-transform duration-300 data-[state=checked]:translate-x-5 data-[state=checked]:bg-accent-foreground"
 						/>
 					</Switch.Root>
 				</div>
@@ -204,10 +219,10 @@
 						onCheckedChange={(value) => onChange('balanceByLevel', value)}
 						aria-label="Balance by skill level"
 						aria-describedby="skill-balance-hint"
-						class="relative h-[44px] w-16 shrink-0 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-card"
+						class="relative h-[44px] w-16 shrink-0 cursor-pointer rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-muted"
 					>
 						<Switch.Thumb
-							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-white shadow-lg transition-transform duration-300 data-[state=checked]:translate-x-5"
+							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-muted-foreground shadow-sm transition-transform duration-300 data-[state=checked]:translate-x-5 data-[state=checked]:bg-accent-foreground"
 						/>
 					</Switch.Root>
 				</div>
@@ -252,7 +267,7 @@
 				class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
 			>
 				<div>
-					<span class="text-sm font-bold text-foreground">Scoring</span>
+					<span id="scoring-mode-label" class="text-sm font-bold text-foreground">Scoring</span>
 					<div class="text-xs text-muted-foreground">Win condition</div>
 				</div>
 				<Select.Root
@@ -272,9 +287,10 @@
 					}}
 				>
 					<Select.Trigger
+						aria-labelledby="scoring-mode-label scoring-mode-value"
 						class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 					>
-						<span class="min-w-0 truncate"
+						<span id="scoring-mode-value" class="min-w-0 truncate"
 							>{CONFIG_OPTIONS.scoringMode.find((o) => o.value === config.scoringMode)?.label}</span
 						>
 						<span class="shrink-0 text-xs text-muted-foreground"
@@ -287,7 +303,7 @@
 							sideOffset={4}
 						>
 							<Select.Viewport>
-								{#each CONFIG_OPTIONS.scoringMode as o}
+								{#each CONFIG_OPTIONS.scoringMode as o (o.value)}
 									<Select.Item
 										value={o.value}
 										label={o.label}
@@ -313,15 +329,11 @@
 				<div class="flex items-center overflow-hidden border border-border bg-card">
 					<button
 						type="button"
+						aria-label={`Decrease ${getPointsLabel().toLowerCase()} (-)`}
 						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
 						disabled={config.pointsPerMatch <= 4}
 						onclick={() =>
-							handleNumberChange(
-								'pointsPerMatch',
-								config.pointsPerMatch - (config.scoringMode === 'time' ? 1 : 2),
-								4,
-								50
-							)}
+							handleNumberChange('pointsPerMatch', config.pointsPerMatch - pointStep, 4, 64)}
 					>
 						−
 					</button>
@@ -330,15 +342,11 @@
 					</div>
 					<button
 						type="button"
+						aria-label={`Increase ${getPointsLabel().toLowerCase()} (+)`}
 						class="control-button control-ghost control-icon flex h-[44px] w-[44px] shrink-0 items-center justify-center text-lg font-bold text-accent-ink transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-30"
-						disabled={config.pointsPerMatch >= 50}
+						disabled={config.pointsPerMatch >= 64}
 						onclick={() =>
-							handleNumberChange(
-								'pointsPerMatch',
-								config.pointsPerMatch + (config.scoringMode === 'time' ? 1 : 2),
-								4,
-								50
-							)}
+							handleNumberChange('pointsPerMatch', config.pointsPerMatch + pointStep, 4, 64)}
 					>
 						+
 					</button>
@@ -362,7 +370,7 @@
 					class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
 				>
 					<div>
-						<span class="text-sm font-bold text-foreground"
+						<span id="max-repeats-label" class="text-sm font-bold text-foreground"
 							>{isTeamMex ? 'Opponent Repeats' : 'Partner Repeats'}</span
 						>
 						<div class="text-xs text-muted-foreground">
@@ -377,9 +385,10 @@
 						onValueChange={(v) => onChange('maxRepeats', parseInt(v))}
 					>
 						<Select.Trigger
+							aria-labelledby="max-repeats-label max-repeats-value"
 							class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 						>
-							<span class="min-w-0 truncate"
+							<span id="max-repeats-value" class="min-w-0 truncate"
 								>{CONFIG_OPTIONS.maxRepeats.find((o) => o.value === config.maxRepeats)?.label}</span
 							>
 							<span class="shrink-0 text-xs text-muted-foreground"
@@ -392,7 +401,7 @@
 								sideOffset={4}
 							>
 								<Select.Viewport>
-									{#each CONFIG_OPTIONS.maxRepeats as o}
+									{#each CONFIG_OPTIONS.maxRepeats as o (o.value)}
 										<Select.Item
 											value={o.value.toString()}
 											label={o.label}
@@ -412,18 +421,26 @@
 					class="flex items-center justify-between border-b border-border py-1 pb-3 max-[400px]:flex-col max-[400px]:items-stretch max-[400px]:gap-3"
 				>
 					<div>
-						<span class="text-sm font-bold text-foreground">Pairing Style</span>
+						<span id="pairing-style-label" class="text-sm font-bold text-foreground"
+							>Pairing Style</span
+						>
 						<div class="text-xs text-muted-foreground">Matchup logic</div>
 					</div>
 					<Select.Root
 						type="single"
 						value={config.pairingStrategy}
-						onValueChange={(v) => onChange('pairingStrategy', v)}
+						onValueChange={(v) => {
+							onChange('pairingStrategy', v);
+							if (v === 'optimal' && config.strictStrategy) {
+								onChange('strictStrategy', false);
+							}
+						}}
 					>
 						<Select.Trigger
+							aria-labelledby="pairing-style-label pairing-style-value"
 							class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 						>
-							<span class="min-w-0 truncate"
+							<span id="pairing-style-value" class="min-w-0 truncate"
 								>{matchupPatterns.find((o) => o.value === config.pairingStrategy)?.label}</span
 							>
 							<span class="shrink-0 text-xs text-muted-foreground"
@@ -436,7 +453,7 @@
 								sideOffset={4}
 							>
 								<Select.Viewport>
-									{#each matchupPatterns as o}
+									{#each matchupPatterns as o (o.value)}
 										<Select.Item
 											value={o.value}
 											label={o.label}
@@ -464,10 +481,10 @@
 						disabled={config.pairingStrategy === 'optimal'}
 						onCheckedChange={(v) => onChange('strictStrategy', v)}
 						aria-label="Strict Pattern"
-						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[disabled]:cursor-not-allowed data-[disabled]:border-border data-[disabled]:bg-muted data-[disabled]:opacity-30 data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-card"
+						class="relative h-[44px] w-16 cursor-pointer rounded-full border transition-colors data-[disabled]:cursor-not-allowed data-[disabled]:border-border data-[disabled]:bg-muted data-[disabled]:opacity-40 data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-muted"
 					>
 						<Switch.Thumb
-							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-white shadow-lg transition-transform duration-300 data-[state=checked]:translate-x-5"
+							class="absolute top-1.5 left-1.5 h-8 w-8 rounded-full bg-muted-foreground shadow-sm transition-transform duration-300 data-[state=checked]:translate-x-5 data-[state=checked]:bg-accent-foreground"
 						/>
 					</Switch.Root>
 				</div>
@@ -489,7 +506,7 @@
 					: ''}"
 			>
 				<div>
-					<span class="text-sm font-bold text-foreground">Court Names</span>
+					<span id="court-names-label" class="text-sm font-bold text-foreground">Court Names</span>
 					<div class="text-xs text-muted-foreground">Label format</div>
 				</div>
 				<Select.Root
@@ -498,9 +515,10 @@
 					onValueChange={(v) => onChange('courtFormat', v as any)}
 				>
 					<Select.Trigger
+						aria-labelledby="court-names-label court-names-value"
 						class="control-field control-select flex min-h-12 min-w-[120px] cursor-pointer items-center justify-between border border-border bg-card px-3 py-2 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none"
 					>
-						<span class="min-w-0 truncate"
+						<span id="court-names-value" class="min-w-0 truncate"
 							>{CONFIG_OPTIONS.courtFormat.find((o) => o.value === config.courtFormat)?.label}</span
 						>
 						<span class="shrink-0 text-xs text-muted-foreground"
@@ -513,7 +531,7 @@
 							sideOffset={4}
 						>
 							<Select.Viewport>
-								{#each CONFIG_OPTIONS.courtFormat as o}
+								{#each CONFIG_OPTIONS.courtFormat as o (o.value)}
 									<Select.Item
 										value={o.value}
 										label={o.label}
@@ -530,7 +548,7 @@
 
 			{#if config.courtFormat === 'custom'}
 				<div class="mt-2 grid grid-cols-2 gap-2">
-					{#each Array.from({ length: config.courts }) as _, i}
+					{#each Array.from({ length: config.courts }, (_, i) => i) as i (i)}
 						<input
 							type="text"
 							aria-label={`Custom name for court ${i + 1}`}

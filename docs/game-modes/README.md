@@ -2,26 +2,26 @@
 
 This folder documents the game modes currently present on the website. It combines product behavior from the codebase with external padel format research.
 
-Last reviewed: 2026-05-19.
+Last reviewed: 2026-11-29.
 
 ## Modes
 
-| Mode                                | Website route or selector                             | Main implementation                               |
-| ----------------------------------- | ----------------------------------------------------- | ------------------------------------------------- |
-| [Americano](americano.md)           | `/tournament/generator`, format `americano`           | `src/tournament/scoring/americanoCore.ts`         |
-| [Team Americano](team-americano.md) | Legacy format `team`                                  | `src/tournament/scoring/americanoCore.ts`         |
-| [Mexicano](mexicano.md)             | `/tournament/generator`, format `mexicano`            | `src/tournament/scoring/mexicanoGenerator.ts`     |
-| [Team Mexicano](team-mexicano.md)   | `/tournament/generator`, Team Mode toggle on Mexicano | `src/tournament/scoring/teamMexicanoGenerator.ts` |
-| [Division](division.md)             | `/tournament/division`, format `division`             | `src/tournament/scoring/divisionGenerator.ts`     |
-| [Winners Court](winners-court.md)   | `/tournament/winners-court`                           | `src/tournament/winnersCourt/winnersCourtCore.ts` |
-| [Bracket](bracket.md)               | `/tournament/bracket`                                 | `src/tournament/bracket/bracketCore.ts`           |
+| Mode                                | Website route or selector                                  | Main implementation                                   |
+| ----------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------- |
+| [Americano](americano.md)           | `/tournament/generator`, format `americano`                | `src/lib/tournament/scoring/americanoCore.ts`         |
+| [Team Americano](team-americano.md) | `/tournament/generator`, format `team`                     | `src/lib/tournament/scoring/americanoCore.ts`         |
+| [Mexicano](mexicano.md)             | `/tournament/generator`, format `mexicano`                 | `src/lib/tournament/scoring/mexicanoGenerator.ts`     |
+| [Team Mexicano](team-mexicano.md)   | `/tournament/generator`, format `teamMexicano`             | `src/lib/tournament/scoring/teamMexicanoGenerator.ts` |
+| [Division](division.md)             | `/tournament/division`, format `division`                  | `src/lib/tournament/scoring/divisionGenerator.ts`     |
+| [Winners Court](winners-court.md)   | `/tournament/winners-court`, format `winners-court`        | `src/lib/tournament/winnersCourt/winnersCourtCore.ts` |
+| [Bracket](bracket.md)               | `/tournament/bracket`, format `bracket`                    | `src/lib/tournament/bracket/bracketGeneration.ts`     |
 
 ## Shared concepts
 
 - Standard padel rules govern rallies, serving, lets, court play, and normal match scoring unless the event organizer chooses a social scoring variant.
-- The website's round-based mixer modes support three scoring modes: total points, race to a target, and timed play.
+- The website's round-based mixer and division modes support three scoring modes: total points, race to a target, and timed play.
 - The default mixer preset is total points to 24.
-- Leaderboards are usually based on accumulated points, with wins as a secondary sort in point-based modes.
+- Social leaderboards support `points`, `avgPoints`, `wins`, `winRatio`, and `pointRatio`, breaking ties by points, wins, draws, and fewer points conceded; tied entrants share the place.
 - Division play uses match points: win = 3, draw = 1, loss = 0.
 - Bracket and Winners Court need a winner for each match or court result.
 

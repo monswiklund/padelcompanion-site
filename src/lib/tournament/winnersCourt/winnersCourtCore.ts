@@ -95,12 +95,10 @@ function createCourts(
 export function generateWinnersCourt(players: WCPlayer[], config: WCConfig): WinnersCourtState {
 	const { poolCount, courtsPerPool, twist } = config;
 	const sides: Record<string, WCSideState> = {};
-	const poolIds = ['A', 'B', 'C', 'D', 'E', 'F'];
-
 	if (poolCount > 1) {
 		// Multi-pool mode
 		for (let i = 0; i < poolCount; i++) {
-			const pid = poolIds[i];
+			const pid = String.fromCharCode(65 + i);
 			const poolPlayers = shuffleArray(players.filter((p) => p.side === pid));
 			const count = courtsPerPool[pid] || 0;
 
@@ -131,7 +129,7 @@ export function recordCourtResult(
 	state: WinnersCourtState,
 	side: string,
 	courtIndex: number,
-	winner: 1 | 2
+	winner: 1 | 2 | null
 ): WinnersCourtState {
 	if (!state.sides[side]) return state;
 
@@ -171,9 +169,9 @@ function appearances(history: WCRoundHistory[]) {
 export function queueLatePlayer(pool: WCSideState, player: WCPlayer) {
 	const played = appearances(pool.history);
 	const roster = [...pool.queue, ...pool.courts.flatMap((c) => [...c.team1, ...c.team2])];
-	const rotationCredit = Math.min(
-		...roster.map((p) => (played.get(p.id) ?? 0) + (p.rotationCredit ?? 0))
-	);
+	const rotationCredit = roster.length
+		? Math.min(...roster.map((p) => (played.get(p.id) ?? 0) + (p.rotationCredit ?? 0)))
+		: 0;
 	pool.queue.push({ ...player, rotationCredit });
 }
 

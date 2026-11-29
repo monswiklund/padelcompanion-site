@@ -51,10 +51,10 @@ function createRound(name: string, matches: Match[], players: Player[], number: 
 function qualificationGroups(state: PlayoffState) {
 	const divisions = getDivisions(state);
 	const byId = new Map(
-		state.players.map((player) => [player.id, getPlayoffDivisionId(player, divisions)])
+		state.players.map((player) => [String(player.id), getPlayoffDivisionId(player, divisions)])
 	);
 	return divisions.map((division) => {
-		const entries = state.leaderboard.filter((entry) => byId.get(entry.id) === division.id);
+		const entries = state.leaderboard.filter((entry) => byId.get(String(entry.id)) === division.id);
 		const ranked = sortLeaderboard(entries as LeaderboardPlayer[], 'matchPoints', state.tiebreaker);
 		const cutoff = ranked[3];
 		const tied =
@@ -79,9 +79,12 @@ export function validQualifierChoices(
 	ties: ReturnType<typeof qualificationTies>,
 	choices: (string | number)[]
 ) {
+	const choiceIds = new Set(choices.map(String));
 	return (
 		choices.length === ties.reduce((sum, tie) => sum + tie.places, 0) &&
-		ties.every((tie) => tie.teams.filter((team) => choices.includes(team.id)).length === tie.places)
+		ties.every(
+			(tie) => tie.teams.filter((team) => choiceIds.has(String(team.id))).length === tie.places
+		)
 	);
 }
 
@@ -92,22 +95,28 @@ export function generateSemifinalRounds(
 ): Round[] {
 	const saved = state.schedule.find((round) => round.name === 'Semifinal');
 	const selected = choices ?? saved?.qualifierChoices;
+	const selectedIds = selected ? new Set(selected.map(String)) : undefined;
 	// Older tournaments already in the playoffs used standings order for the cutoff.
 	const legacyDraw = saved && !selected;
 	const waves: Match[][] = [];
 	let courtOffset = 0;
 	for (const { division, ranked, tied, places } of qualificationGroups(state)) {
 		const courts = Math.max(1, division.courts || 1);
+		const tiedIds = new Set(tied.map((entry) => String(entry.id)));
 		if (
 			!legacyDraw &&
 			places &&
-			tied.filter((entry) => selected?.includes(entry.id)).length !== places
+			tied.filter((entry) => selectedIds?.has(String(entry.id))).length !== places
 		)
 			return [];
 		const top = ranked
-			.filter((entry) => legacyDraw || !tied.includes(entry) || selected?.includes(entry.id))
-			.slice(0, 4)
-			.map((entry) => state.players.find((player) => player.id === entry.id)!);
+			.filter(
+				(entry) =>
+					legacyDraw || !tiedIds.has(String(entry.id)) || selectedIds?.has(String(entry.id))
+			)
+			.map((entry) => state.players.find((player) => String(player.id) === String(entry.id)))
+			.filter((player): player is Player => Boolean(player))
+			.slice(0, 4);
 		if (top.length === 4) {
 			[
 				[top[0], top[3]],
@@ -157,7 +166,7 @@ export function hasValidPlayoffSources(
 ): boolean {
 	const sameTeam = (first: Pick<Player, 'id'>[], second: Pick<Player, 'id'>[]) =>
 		first.length === second.length &&
-		first.every((player) => second.some((other) => other.id === player.id));
+		first.every((player) => second.some((other) => String(other.id) === String(player.id)));
 	const finalists = [final.team1, final.team2];
 	const sources = finalists.map((team) =>
 		semifinals.find((match) => sameTeam(team, match.team1) || sameTeam(team, match.team2))
@@ -183,7 +192,8 @@ export function generateFinals(semifinalRounds: Round | Round[], state?: Playoff
 	const players = state?.players ?? semifinals.flatMap((match) => [...match.team1, ...match.team2]);
 	const matchesByDivision = new Map<string, Match[]>();
 	for (const match of semifinals) {
-		const entrant = players.find((player) => player.id === match.team1[0]?.id) ?? match.team1[0];
+		const entrant =
+			players.find((player) => String(player.id) === String(match.team1[0]?.id)) ?? match.team1[0];
 		if (!entrant) continue;
 		const divisionId = getPlayoffDivisionId(entrant, divisions);
 		const grouped = matchesByDivision.get(divisionId) ?? [];

@@ -11,25 +11,41 @@ read_env_value() {
   if [ ! -f "$ENV_FILE" ]; then
     return 0
   fi
-  awk -F= -v key="$key" '$1 == key { print substr($0, index($0, "=") + 1) }' "$ENV_FILE" | tail -n 1
+  val="$(awk -F= -v key="$key" '$1 ~ "^[[:space:]]*" key "[[:space:]]*$" { print substr($0, index($0, "=") + 1) }' "$ENV_FILE" | tail -n 1)"
+  val="$(printf '%s' "$val" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  case "$val" in
+    \"*\") val="${val#\"}"; val="${val%\"}" ;;
+    \'*\') val="${val#\'}"; val="${val%\'}" ;;
+  esac
+  printf '%s' "$val" | sed 's/\$\$/\$/g'
 }
 
+DATABASE_URL="${DATABASE_URL:-$(read_env_value DATABASE_URL)}"
 PGDATABASE="${PGDATABASE:-$(read_env_value PGDATABASE)}"
-PGPASSWORD="${PGPASSWORD:-$(read_env_value PGPASSWORD)}"
-PGPASSWORD="$(printf '%s' "$PGPASSWORD" | sed 's/\$\$/\$/g')"
+
+if [ -z "$PGDATABASE" ] && [ -n "$DATABASE_URL" ]; then
+  PGDATABASE="$(printf '%s' "$DATABASE_URL" | sed -n 's#^.*/\([^/?]*\).*$#\1#p')"
+fi
+
+if [ -z "$PGDATABASE" ]; then
+  echo "PGDATABASE or DATABASE_URL is required" >&2
+  exit 1
+fi
+
+case "$PGDATABASE" in
+  ''|*[!A-Za-z0-9_.-]*)
+    echo "Invalid PGDATABASE name: $PGDATABASE" >&2
+    exit 1
+    ;;
+esac
 
 latest_backup="$(find "$BACKUP_DIR" -type f -name "${PGDATABASE}_*.dump" | sort | tail -n 1)"
 
 if [ -z "${latest_backup:-}" ]; then
-  echo "No backup found in $BACKUP_DIR"
+  echo "No backup found in $BACKUP_DIR" >&2
   exit 1
 fi
 
-docker cp "$latest_backup" "$DB_CONTAINER:/tmp/padel_companion_verify.dump"
-
-docker exec \
-  -e PGPASSWORD="$PGPASSWORD" \
-  "$DB_CONTAINER" \
-  sh -lc 'pg_restore --list /tmp/padel_companion_verify.dump >/dev/null && rm -f /tmp/padel_companion_verify.dump'
+docker exec -i "$DB_CONTAINER" pg_restore --list >/dev/null < "$latest_backup"
 
 echo "Restore verification passed: $latest_backup"

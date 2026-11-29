@@ -13,7 +13,13 @@
 	const ts = $derived(tournament.state);
 	const leaderboard = $derived(ts.leaderboard);
 	const rankingCriteria = $derived(ts.rankingCriteria);
-	const ratio = $derived(rankingCriteria === 'pointRatio' ? 'pointRatio' : 'winRatio');
+	const metricMode = $derived<'avgPoints' | 'pointRatio' | 'winRatio'>(
+		rankingCriteria === 'avgPoints'
+			? 'avgPoints'
+			: rankingCriteria === 'pointRatio'
+				? 'pointRatio'
+				: 'winRatio'
+	);
 	const hideLeaderboard = $derived(ts.hideLeaderboard);
 	const showPositionChanges = $derived(ts.showPositionChanges);
 	const leaderboardColumns = $derived(ts.leaderboardColumns);
@@ -21,6 +27,20 @@
 
 	const isDivision = $derived(format === 'division');
 	const isPlayoffs = $derived(leaderboard.length > 0 && ts.schedule.some((r) => !!r.name));
+	const tiebreakerLabel = $derived(
+		ts.tiebreaker === 'most_won'
+			? 'Most points won'
+			: ts.tiebreaker === 'shared'
+				? 'Shared rank'
+				: 'Point difference'
+	);
+	const criteriaTabs = [
+		{ id: 'points', label: 'Points' },
+		{ id: 'avgPoints', label: 'Avg pts' },
+		{ id: 'wins', label: 'Wins' },
+		{ id: 'winRatio', label: 'Win%' },
+		{ id: 'pointRatio', label: 'Pts%' }
+	] as const;
 
 	let searchQuery = $state('');
 	let isExpanded = $state(false);
@@ -61,6 +81,7 @@
 
 	const visibleLeaderboard = $derived.by(() => {
 		if (
+			isDivision ||
 			isExpanded ||
 			searchQuery.trim() ||
 			processedLeaderboard.length <= 12 ||
@@ -69,6 +90,32 @@
 			return processedLeaderboard;
 		}
 		return processedLeaderboard.slice(0, 10);
+	});
+
+	const divisionGroups = $derived.by(() => {
+		if (!isDivision) return [];
+		const groups = new Map<
+			string,
+			{ id: string; name: string; order: number; players: typeof processedLeaderboard }
+		>();
+		for (const player of processedLeaderboard) {
+			const pAny = player as { divisionId?: string; division?: string };
+			const divConfig =
+				ts.divisions?.find((d) => d.id === pAny.divisionId) ??
+				ts.divisions?.find((d) => d.name === pAny.division);
+			const key = divConfig?.id ?? pAny.divisionId ?? pAny.division ?? 'A';
+			const name = divConfig?.name ?? pAny.division ?? key;
+			const order = divConfig?.order ?? Number.MAX_SAFE_INTEGER;
+			let group = groups.get(key);
+			if (!group) {
+				group = { id: key, name, order, players: [] };
+				groups.set(key, group);
+			}
+			group.players.push(player);
+		}
+		return Array.from(groups.values()).sort(
+			(a, b) => a.order - b.order || a.name.localeCompare(b.name)
+		);
 	});
 
 	const totalCount = $derived(processedLeaderboard.length);
@@ -86,6 +133,14 @@
 	}
 
 	const columnData = $derived(getColumnData());
+
+	function formatMetricCell(player: (typeof processedLeaderboard)[number]) {
+		if (hideLeaderboard || !player.played) return '-';
+		if (metricMode === 'avgPoints') {
+			return ((player.points ?? 0) / player.played).toFixed(1);
+		}
+		return `${Math.round(rankingValue(player, metricMode) * 100)}%`;
+	}
 
 	function getRankClass(rank: number) {
 		if (hideLeaderboard) return '';
@@ -138,24 +193,37 @@
 				</div>
 
 				<div class="flex w-full flex-wrap items-center gap-3 xl:w-auto">
-					<!-- Ranking Criteria -->
-					<div class="flex w-full rounded-xl border border-border bg-secondary p-1 sm:w-auto">
-						{#each [{ id: 'points', label: 'Points' }, { id: 'wins', label: 'Wins' }, { id: 'winRatio', label: 'Win%' }, { id: 'pointRatio', label: 'Pts%' }] as tab}
-							<button
-								type="button"
-								onclick={() => tournament.updateField('rankingCriteria', tab.id)}
-								style="min-width: 44px;"
-								class={cn(
-									'min-h-[44px] flex-1 rounded-lg px-3 py-2.5 text-xs font-semibold tracking-normal  transition-all',
-									rankingCriteria === tab.id
-										? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
-										: 'text-muted-foreground hover:text-foreground'
-								)}
-							>
-								{tab.label}
-							</button>
-						{/each}
-					</div>
+					<!-- Ranking Criteria / Division Tiebreaker -->
+					{#if isDivision}
+						<div
+							class="flex min-h-[44px] items-center rounded-xl border border-border bg-secondary px-3.5 py-2 text-xs font-semibold text-muted-foreground"
+						>
+							Tiebreaker: <span class="ml-1 text-foreground">{tiebreakerLabel}</span>
+						</div>
+					{:else}
+						<div
+							class="flex w-full flex-wrap gap-1 rounded-xl border border-border bg-secondary p-1 sm:w-auto"
+							role="group"
+							aria-label="Ranking criteria"
+						>
+							{#each criteriaTabs as tab (tab.id)}
+								<button
+									type="button"
+									aria-pressed={rankingCriteria === tab.id}
+									onclick={() => tournament.updateField('rankingCriteria', tab.id)}
+									style="min-width: 44px;"
+									class={cn(
+										'min-h-[44px] flex-1 rounded-lg px-3 py-2 text-xs font-semibold whitespace-nowrap tracking-normal transition-all',
+										rankingCriteria === tab.id
+											? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
+											: 'text-muted-foreground hover:text-foreground'
+									)}
+								>
+									{tab.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 
 					<!-- Toggles -->
 					<div class="flex shrink-0 rounded-xl border border-border bg-foreground/5 p-1">
@@ -185,6 +253,7 @@
 							onclick={() => tournament.updateField('showPositionChanges', !showPositionChanges)}
 							title="Toggle Rank History"
 							aria-label="Toggle rank history"
+							aria-pressed={showPositionChanges}
 						>
 							<Icons name="history" size={16} />
 						</button>
@@ -202,13 +271,15 @@
 				<input
 					type="search"
 					enterkeyhint="search"
+					aria-label={isDivision ? 'Search teams...' : 'Search players...'}
 					class="control-field control-search w-full rounded-xl border border-border bg-secondary py-3.5 pr-12 pl-12 text-base font-semibold tracking-normal text-foreground transition-all placeholder:text-muted-foreground focus:border-accent focus:bg-secondary/80 focus:outline-none"
-					placeholder="Search players..."
+					placeholder={isDivision ? 'Search teams...' : 'Search players...'}
 					bind:value={searchQuery}
 				/>
 				{#if searchQuery}
 					<button
 						type="button"
+						aria-label="Clear search"
 						class="control-button control-ghost control-icon absolute top-1/2 right-2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground"
 						onclick={() => (searchQuery = '')}
 					>
@@ -226,56 +297,65 @@
 					? 'space-y-12'
 					: `grid gap-8 ${effectiveColumns === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}"
 			>
-				{#each (() => {
-					const divGroups = new Map<string, typeof visibleLeaderboard>();
-					visibleLeaderboard.forEach((p) => {
-						const div = (p as any).division || 'A';
-						if (!divGroups.has(div)) divGroups.set(div, []);
-						divGroups.get(div)!.push(p);
-					});
-					return [...divGroups.keys()]
-						.sort()
-						.map((divName) => ({ name: divName, players: divGroups.get(divName)! }));
-				})() as division}
-					<div class="space-y-6">
+				{#each divisionGroups as division (division.id)}
+					<div class="min-w-0 space-y-6">
 						<h4 class="pl-2 font-display text-sm font-semibold tracking-normal text-foreground">
 							Division {division.name}
 						</h4>
-						<div class="overflow-hidden rounded-card border border-border bg-foreground/[0.02]">
-							<table class="w-full">
+						<div
+							class="overflow-x-auto rounded-card border border-border bg-foreground/[0.02]"
+							role="region"
+							aria-label={`Division ${division.name} standings`}
+						>
+							<table class="w-full min-w-[26rem]">
 								<thead>
 									<tr class="border-b border-border bg-foreground/[0.03]">
 										<th
-											class="w-16 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+											scope="col"
+											class="w-12 px-2 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 											>Rank</th
 										>
 										<th
-											class="py-5 text-left text-xs font-semibold tracking-normal text-muted-foreground"
+											scope="col"
+											class="min-w-[8rem] px-2 py-4 text-left text-xs font-semibold tracking-normal text-muted-foreground"
 											>Team</th
 										>
 										<th
-											class="w-12 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+											scope="col"
+											class="w-10 px-1.5 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 											>P</th
 										>
 										<th
-											class="w-12 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+											scope="col"
+											class="w-10 px-1.5 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground"
 											>W</th
 										>
 										<th
-											class="w-12 py-5 text-center text-xs font-semibold tracking-normal text-accent-ink"
+											scope="col"
+											class="w-12 px-1.5 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+											>+/-</th
+										>
+										<th
+											scope="col"
+											class="w-12 px-1.5 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+											>Pts</th
+										>
+										<th
+											scope="col"
+											class="w-12 px-2 py-4 text-center text-xs font-semibold tracking-normal text-accent-ink"
 											>MP</th
 										>
 									</tr>
 								</thead>
 								<tbody>
-									{#each division.players as player, idx}
-										{@const mp = (player as any).matchPoints || 0}
+									{#each division.players as player, idx (player.id)}
+										{@const mp = (player as { matchPoints?: number }).matchPoints ?? 0}
+										{@const diff = (player.points ?? 0) - (player.pointsLost ?? 0)}
 										{@const rank = hideLeaderboard ? idx + 1 : player.currentRank}
 										<tr
-											class="group/row cursor-pointer border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.05]"
-											onclick={() => (historyPlayer = { id: player.id, name: player.name })}
+											class="group/row border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.05]"
 										>
-											<td class="py-5 text-center">
+											<td class="px-2 py-3 text-center">
 												<span
 													class={cn(
 														'inline-flex h-8 w-8 items-center justify-center rounded-xl text-xs font-semibold transition-all',
@@ -287,20 +367,28 @@
 													{hideLeaderboard ? '–' : rank}
 												</span>
 											</td>
-											<td class="py-5">
-												<span
-													class="text-xs font-semibold tracking-normal text-foreground transition-all group-hover/row:text-accent-ink"
+											<td class="px-2 py-2">
+												<button
+													type="button"
+													onclick={() => (historyPlayer = { id: player.id, name: player.name })}
+													class="min-h-11 w-full cursor-pointer text-left text-xs font-semibold tracking-normal break-words text-foreground transition-all hover:text-accent-ink group-hover/row:text-accent-ink"
 												>
 													{player.name}
-												</span>
+												</button>
 											</td>
-											<td class="py-5 text-center text-xs font-semibold text-muted-foreground"
+											<td class="px-1.5 py-3 text-center text-xs font-semibold text-muted-foreground tabular-nums"
 												>{player.played}</td
 											>
-											<td class="py-5 text-center text-xs font-semibold text-muted-foreground"
+											<td class="px-1.5 py-3 text-center text-xs font-semibold text-muted-foreground tabular-nums"
 												>{hideLeaderboard ? '–' : player.wins}</td
 											>
-											<td class="py-5 text-center text-xs font-semibold text-accent-ink"
+											<td class="px-1.5 py-3 text-center text-xs font-semibold text-muted-foreground tabular-nums"
+												>{hideLeaderboard ? '–' : diff > 0 ? `+${diff}` : diff}</td
+											>
+											<td class="px-1.5 py-3 text-center text-xs font-semibold text-muted-foreground tabular-nums"
+												>{hideLeaderboard ? '–' : (player.points ?? 0)}</td
+											>
+											<td class="px-2 py-3 text-center text-xs font-semibold text-accent-ink tabular-nums"
 												>{hideLeaderboard ? '–' : mp}</td
 											>
 										</tr>
@@ -320,39 +408,49 @@
 						? 'grid-cols-2'
 						: 'grid-cols-3'}"
 			>
-				{#each columnData as dataSlice}
-					<div class="border-r border-border last:border-r-0">
-						<table class="w-full">
+				{#each columnData as dataSlice, sliceIdx (sliceIdx)}
+					<div
+						class="overflow-x-auto border-r border-border last:border-r-0"
+						role="region"
+						aria-label={columnData.length > 1 ? `Standings column ${sliceIdx + 1}` : 'Standings'}
+					>
+						<table class="w-full min-w-[24rem]">
 							<thead>
 								<tr class="border-b border-border bg-foreground/[0.03]">
 									<th
-										class="w-24 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+										scope="col"
+										class="w-16 px-2 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground sm:w-20"
 										>Rank</th
 									>
 									<th
-										class="py-5 text-left text-xs font-semibold tracking-normal text-muted-foreground"
+										scope="col"
+										class="min-w-[7.5rem] px-2 py-4 text-left text-xs font-semibold tracking-normal text-muted-foreground"
 										>Player</th
 									>
 									<th
-										class="w-20 py-5 text-center text-xs font-semibold tracking-normal text-accent-ink"
+										scope="col"
+										class="w-14 px-2 py-4 text-center text-xs font-semibold tracking-normal text-accent-ink sm:w-20"
 										>Points</th
 									>
 									<th
-										class="w-16 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+										scope="col"
+										class="w-12 px-2 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground sm:w-16"
 										>Wins</th
 									>
 									<th
-										class="w-20 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
-										>{rankingLabels[ratio]}</th
+										scope="col"
+										class="w-16 px-2 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground sm:w-20"
+										>{metricMode === 'avgPoints' ? 'Avg pts' : rankingLabels[metricMode]}</th
 									>
 									<th
-										class="w-16 py-5 text-center text-xs font-semibold tracking-normal text-muted-foreground"
+										scope="col"
+										class="w-14 px-2 py-4 text-center text-xs font-semibold tracking-normal text-muted-foreground sm:w-16"
 										>Played</th
 									>
 								</tr>
 							</thead>
 							<tbody>
-								{#each dataSlice as player}
+								{#each dataSlice as player (player.id)}
 									{@const rank = player.currentRank}
 									{@const prevRank = player.previousRank || rank}
 									{@const rankChange = prevRank - rank}
@@ -360,22 +458,21 @@
 
 									<tr
 										class={cn(
-											'group/row relative cursor-pointer overflow-hidden border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.06]',
+											'group/row relative overflow-hidden border-b border-border transition-all last:border-b-0 hover:bg-foreground/[0.06]',
 											rankClass
 										)}
-										onclick={() => (historyPlayer = { id: player.id, name: player.name })}
 									>
-										<td class="py-4 text-center">
-											<div class="flex items-center justify-center gap-3">
+										<td class="px-2 py-3 text-center">
+											<div class="flex items-center justify-center gap-2">
 												<span
 													class={cn(
-														'inline-flex h-10 w-10 items-center justify-center rounded-lg text-[13px] font-semibold transition-all',
+														'inline-flex h-9 w-9 items-center justify-center rounded-lg text-[13px] font-semibold transition-all sm:h-10 sm:w-10',
 														!hideLeaderboard && rank === 1
 															? 'bg-mint text-foreground shadow-sm'
 															: !hideLeaderboard && rank === 2
 																? 'bg-foreground/20 text-foreground'
 																: !hideLeaderboard && rank === 3
-																	? 'bg-foreground/10 text-foreground/60'
+																	? 'bg-foreground/10 text-foreground/80'
 																	: 'bg-secondary text-muted-foreground'
 													)}
 												>
@@ -397,25 +494,25 @@
 												{/if}
 											</div>
 										</td>
-										<td class="py-6">
-											<span
-												class="block max-w-[280px] text-xs font-semibold tracking-normal break-words text-foreground transition-colors group-hover/row:text-accent-ink"
+										<td class="px-2 py-2">
+											<button
+												type="button"
+												onclick={() => (historyPlayer = { id: player.id, name: player.name })}
+												class="min-h-11 w-full cursor-pointer text-left text-xs font-semibold tracking-normal break-words text-foreground transition-colors hover:text-accent-ink group-hover/row:text-accent-ink"
 											>
 												{player.name}
-											</span>
+											</button>
 										</td>
-										<td class="py-4 text-center text-[13px] font-semibold text-foreground"
+										<td class="px-2 py-3 text-center text-[13px] font-semibold text-foreground tabular-nums"
 											>{!hideLeaderboard ? player.points : '-'}</td
 										>
-										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground"
+										<td class="px-2 py-3 text-center text-[13px] font-semibold text-muted-foreground tabular-nums"
 											>{!hideLeaderboard ? player.wins : '-'}</td
 										>
-										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground">
-											{!hideLeaderboard && player.played > 0
-												? `${Math.round(rankingValue(player, ratio) * 100)}%`
-												: '-'}
+										<td class="px-2 py-3 text-center text-[13px] font-semibold text-muted-foreground tabular-nums">
+											{formatMetricCell(player)}
 										</td>
-										<td class="py-4 text-center text-[13px] font-semibold text-muted-foreground"
+										<td class="px-2 py-3 text-center text-[13px] font-semibold text-muted-foreground tabular-nums"
 											>{player.played}</td
 										>
 									</tr>
@@ -433,12 +530,14 @@
 		>
 			<div class="flex items-center gap-10">
 				<div class="flex flex-col gap-1">
-					<span class="text-xs font-semibold tracking-normal text-muted-foreground">Players</span>
+					<span class="text-xs font-semibold tracking-normal text-muted-foreground"
+						>{isDivision ? 'Teams' : 'Players'}</span
+					>
 					<span class="font-display text-2xl leading-none font-semibold text-foreground"
 						>{totalCount} Active</span
 					>
 				</div>
-				{#if !isExpanded && totalCount > 10 && effectiveColumns === 1}
+				{#if !isDivision && !isExpanded && totalCount > 10 && effectiveColumns === 1}
 					<button
 						type="button"
 						class="control-button control-secondary min-h-[44px] rounded-xl border border-border bg-foreground/5 px-5 py-3 text-xs font-semibold tracking-normal text-foreground transition-all hover:bg-foreground/10 active:scale-95"

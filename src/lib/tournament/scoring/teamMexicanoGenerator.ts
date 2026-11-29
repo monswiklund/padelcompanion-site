@@ -1,10 +1,15 @@
 /** Dynamic Team Mexicano pairing and court rotation. */
 import { shuffleArray } from '../../shared/utils';
+import { compareStandings, rankingValue } from './playerStats';
 
 interface Player {
 	id: string | number;
 	name: string;
 	points?: number;
+	wins?: number;
+	draws?: number;
+	pointsLost?: number;
+	matchPoints?: number;
 	played?: number;
 	rotationCredit?: number;
 	byeCount?: number;
@@ -39,44 +44,61 @@ export interface TeamMexicanoNextRoundConfig {
 	pairingStrategy?: 'optimal' | 'oneThree' | 'oneTwo' | 'oneFour';
 	maxRepeats?: number;
 	strictStrategy?: boolean;
+	rankingCriteria?: string;
+	tiebreaker?: 'difference' | 'most_won' | 'shared';
 }
 const compareScores = (a: number[], b: number[]) => {
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
 	return 0;
 };
 function repeatCount(a: Player, b: Player) {
+	const aId = String(a.id);
+	const bId = String(b.id);
 	return Math.max(
-		a.playedAgainst?.filter((id) => id === b.id).length || 0,
-		b.playedAgainst?.filter((id) => id === a.id).length || 0
+		a.playedAgainst?.filter((id) => String(id) === bId).length || 0,
+		b.playedAgainst?.filter((id) => String(id) === aId).length || 0
 	);
 }
-function pairScore([a, b]: Pair, maxRepeats: number) {
+function pairScore([a, b]: Pair, maxRepeats: number, rankingCriteria = 'points') {
 	const repeats = repeatCount(a, b);
+	const aLast = a.playedAgainst?.at(-1);
+	const bLast = b.playedAgainst?.at(-1);
 	return [
 		Number(maxRepeats < 99 && repeats > maxRepeats),
-		Number(a.playedAgainst?.at(-1) === b.id || b.playedAgainst?.at(-1) === a.id),
+		Number(
+			(aLast != null && String(aLast) === String(b.id)) ||
+				(bLast != null && String(bLast) === String(a.id))
+		),
 		repeats,
-		Math.abs((a.points || 0) - (b.points || 0))
+		Math.abs(rankingValue(a, rankingCriteria) - rankingValue(b, rankingCriteria))
 	];
 }
-function roundScore(pairs: Pair[], maxRepeats: number) {
+function roundScore(pairs: Pair[], maxRepeats: number, rankingCriteria = 'points') {
 	return pairs.reduce(
-		(total, pair) => pairScore(pair, maxRepeats).map((value, index) => value + total[index]),
+		(total, pair) =>
+			pairScore(pair, maxRepeats, rankingCriteria).map((value, index) => value + total[index]),
 		[0, 0, 0, 0]
 	);
 }
 // At the end of an equally rested cohort, avoid leaving its last teams with
 // an avoidable repeat in the next round. This exact lookahead is capped at six teams.
-function completionScore(teams: Player[], maxRepeats: number): number[] {
+function completionScore(
+	teams: Player[],
+	maxRepeats: number,
+	rankingCriteria = 'points'
+): number[] {
 	if (teams.length < 2) return [0, 0, 0, 0];
 	const [first, ...others] = teams;
 	let best: number[] | undefined;
 	for (const opponent of others) {
 		const rest = completionScore(
 			others.filter((team) => team !== opponent),
-			maxRepeats
+			maxRepeats,
+			rankingCriteria
 		);
-		const score = pairScore([first, opponent], maxRepeats).map((value, i) => value + rest[i]);
+		const score = pairScore([first, opponent], maxRepeats, rankingCriteria).map(
+			(value, i) => value + rest[i]
+		);
 		if (!best || compareScores(score, best) < 0) best = score;
 	}
 	return best!;
@@ -84,8 +106,8 @@ function completionScore(teams: Player[], maxRepeats: number): number[] {
 
 function toRound(players: Player[], pairs: Pair[], number: number): Round {
 	const matches = pairs.map(([a, b], i) => ({ court: i + 1, team1: [a], team2: [b] }));
-	const active = new Set(pairs.flatMap((pair) => pair.map((p) => p.id)));
-	return { number, matches, byes: players.filter((p) => !active.has(p.id)) };
+	const active = new Set(pairs.flatMap((pair) => pair.map((p) => String(p.id))));
+	return { number, matches, byes: players.filter((p) => !active.has(String(p.id))) };
 }
 
 export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfig): Round {
@@ -96,37 +118,41 @@ export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfi
 		scheduleLength = 0,
 		pairingStrategy = 'optimal',
 		maxRepeats = 99,
-		strictStrategy = false
+		strictStrategy = false,
+		rankingCriteria = 'points',
+		tiebreaker
 	} = config;
-	const available = leaderboard.filter((team) => !manualByes.includes(team.id));
+	const excluded = new Set(manualByes.map(String));
+	const available = leaderboard.filter((team) => !excluded.has(String(team.id)));
 	const count = Math.min(Math.max(0, Math.floor(courts)), Math.floor(available.length / 2));
 	const pairs: Pair[] = [];
 	const fairness = (a: Player, b: Player) =>
 		(a.played || 0) + (a.rotationCredit || 0) - (b.played || 0) - (b.rotationCredit || 0) ||
 		(b.byeCount || 0) - (a.byeCount || 0);
-	const points = available.map((p) => p.points || 0).sort((a, b) => b - a);
-	const gaps = points
+	const values = available.map((p) => rankingValue(p, rankingCriteria)).sort((a, b) => b - a);
+	const gaps = values
 		.slice(1)
-		.map((p, i) => points[i] - p)
-		.filter((gap) => gap > 0)
+		.map((v, i) => values[i] - v)
 		.sort((a, b) => a - b);
 	const allowance = gaps.length ? gaps[Math.floor((gaps.length - 1) / 2)] : 0;
 
 	for (let court = 0; court < count; court++) {
-		available.sort((a, b) => fairness(a, b) || (b.points || 0) - (a.points || 0));
+		available.sort((a, b) => fairness(a, b) || compareStandings(a, b, rankingCriteria, tiebreaker));
 		const a = available.shift()!;
 		// Selection precedes standings: all equally rested teams can rotate onto a limited court.
 		const eligible = available.filter((team) => fairness(team, available[0]) === 0);
-		const minGap = Math.min(...eligible.map((b) => Math.abs((a.points || 0) - (b.points || 0))));
+		const aVal = rankingValue(a, rankingCriteria);
+		const minGap = Math.min(...eligible.map((b) => Math.abs(aVal - rankingValue(b, rankingCriteria))));
 		const opponents = eligible.filter(
-			(b) => Math.abs((a.points || 0) - (b.points || 0)) <= minGap + allowance
+			(b) => Math.abs(aVal - rankingValue(b, rankingCriteria)) <= minGap + allowance + 1e-9
 		);
 		const selectionScore = (opponent: Player) => {
-			const score = pairScore([a, opponent], maxRepeats);
+			const score = pairScore([a, opponent], maxRepeats, rankingCriteria);
 			if (eligible.length > 7 || eligible.length % 2 === 0) return score;
 			const rest = completionScore(
 				eligible.filter((team) => team !== opponent),
-				maxRepeats
+				maxRepeats,
+				rankingCriteria
 			);
 			return score.map((value, i) => value + rest[i]);
 		};
@@ -136,7 +162,7 @@ export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfi
 		pairs.push([a, b]);
 	}
 
-	const selected = pairs.flat().sort((a, b) => (b.points || 0) - (a.points || 0));
+	const selected = pairs.flat().sort((a, b) => compareStandings(a, b, rankingCriteria, tiebreaker));
 	let result: Pair[] = pairs;
 	if (pairingStrategy !== 'optimal') {
 		result = [];
@@ -161,12 +187,15 @@ export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfi
 				]
 			};
 			const preferred = patterns[pairingStrategy];
-			const score = roundScore(preferred, maxRepeats);
+			const score = roundScore(preferred, maxRepeats, rankingCriteria);
 			result.push(
 				...(strictStrategy || (score[0] === 0 && score[1] === 0)
 					? preferred
 					: Object.values(patterns).sort((left, right) =>
-							compareScores(roundScore(left, maxRepeats), roundScore(right, maxRepeats))
+							compareScores(
+								roundScore(left, maxRepeats, rankingCriteria),
+								roundScore(right, maxRepeats, rankingCriteria)
+							)
 						)[0])
 			);
 		}
@@ -195,16 +224,29 @@ export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfi
 						]
 					];
 					const maxGap =
-						Math.max(...options[0].map(([x, y]) => Math.abs((x.points || 0) - (y.points || 0)))) +
-						allowance;
+						Math.max(
+							...options[0].map(([x, y]) =>
+								Math.abs(rankingValue(x, rankingCriteria) - rankingValue(y, rankingCriteria))
+							)
+						) + allowance;
 					const legal = options.filter((option) =>
-						option.every(([x, y]) => Math.abs((x.points || 0) - (y.points || 0)) <= maxGap)
+						option.every(
+							([x, y]) =>
+								Math.abs(rankingValue(x, rankingCriteria) - rankingValue(y, rankingCriteria)) <=
+								maxGap + 1e-9
+						)
 					);
 					legal.sort((left, right) =>
-						compareScores(roundScore(left, maxRepeats), roundScore(right, maxRepeats))
+						compareScores(
+							roundScore(left, maxRepeats, rankingCriteria),
+							roundScore(right, maxRepeats, rankingCriteria)
+						)
 					);
 					if (
-						compareScores(roundScore(legal[0], maxRepeats), roundScore(options[0], maxRepeats)) < 0
+						compareScores(
+							roundScore(legal[0], maxRepeats, rankingCriteria),
+							roundScore(options[0], maxRepeats, rankingCriteria)
+						) < 0
 					) {
 						[result[i], result[j]] = legal[0];
 						changed = true;
@@ -212,5 +254,21 @@ export function generateTeamMexicanoNextRound(config: TeamMexicanoNextRoundConfi
 				}
 		}
 	}
-	return toRound(leaderboard, result, scheduleLength + 1);
+	// Place highest-ranked matchups on Court 1 instead of rested 0-pt teams.
+	const orderedResult = result
+		.map(([a, b]): Pair => (compareStandings(a, b, rankingCriteria, tiebreaker) <= 0 ? [a, b] : [b, a]))
+		.sort(([a1, b1], [a2, b2]) => {
+			const combinedVal =
+				rankingValue(a2, rankingCriteria) +
+				rankingValue(b2, rankingCriteria) -
+				(rankingValue(a1, rankingCriteria) + rankingValue(b1, rankingCriteria));
+			if (Math.abs(combinedVal) > 1e-9) return combinedVal;
+			const combinedPts = (a2.points || 0) + (b2.points || 0) - ((a1.points || 0) + (b1.points || 0));
+			if (combinedPts !== 0) return combinedPts;
+			return (
+				compareStandings(a1, a2, rankingCriteria, tiebreaker) ||
+				compareStandings(b1, b2, rankingCriteria, tiebreaker)
+			);
+		});
+	return toRound(leaderboard, orderedResult, scheduleLength + 1);
 }

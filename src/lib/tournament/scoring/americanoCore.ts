@@ -30,8 +30,8 @@ export interface AmericanoConfig {
 }
 
 type Partnership = [number, number];
-type IndexedMatch = [number[], number[]];
-type IndexedRound = IndexedMatch[];
+export type IndexedMatch = [number[], number[]];
+export type IndexedRound = IndexedMatch[];
 
 /** Every real pair occurs once; -1 is an internal bye, never a player ID. */
 function roundRobinPairs(count: number): Partnership[][] {
@@ -53,7 +53,7 @@ function roundRobinPairs(count: number): Partnership[][] {
 }
 
 /** Fit an unordered pool of games without extending the schedule unnecessarily. */
-function packMatches(
+export function packMatches(
 	matches: IndexedMatch[],
 	courts: number,
 	roundLimit = Math.ceil(matches.length / courts)
@@ -86,7 +86,7 @@ function packMatches(
 }
 
 /** Prioritize players waiting longest while keeping completed game counts close. */
-function orderRounds(rounds: IndexedRound[], count: number): IndexedRound[] {
+export function orderRounds(rounds: IndexedRound[], count: number): IndexedRound[] {
 	const remaining = rounds.map((round) => ({ round, active: round.flat(2) }));
 	const ordered: typeof remaining = [];
 	const played = Array<number>(count).fill(0);
@@ -177,28 +177,33 @@ function orderRounds(rounds: IndexedRound[], count: number): IndexedRound[] {
 }
 
 /** Repack intact fixtures only when reordering whole rounds leaves uneven playing time. */
-function repackBooking(rounds: IndexedRound[], count: number, limit: number): IndexedRound[] {
+function repackBooking(
+	rounds: IndexedRound[],
+	count: number,
+	limit: number,
+	slotsPerMatch = 4
+): IndexedRound[] {
 	const fixtures = rounds.flat().map((match) => {
 		const players = match.flat();
-		return { match, players, mask: players.reduce((mask, id) => mask | (1 << id), 0) };
+		return { match, players, mask: players.reduce((mask, id) => mask | (1n << BigInt(id)), 0n) };
 	});
 	const bookedSizes = rounds.slice(0, limit).map((round) => round.length);
-	const slots = bookedSizes.reduce((sum, size) => sum + size * 4, 0);
+	const slots = bookedSizes.reduce((sum, size) => sum + size * slotsPerMatch, 0);
 	const minimum = Math.floor(slots / count);
 	const maximum = Math.ceil(slots / count);
 	const courts = Math.max(...rounds.map((round) => round.length));
 	// Fixed seed: the preview and the actual draw must agree on every device.
 	let seed = 1;
-	let workLeft = 1_500_000;
-	for (let attempt = 0; attempt < 256 && workLeft > 0; attempt++) {
+	let workLeft = 6_000_000;
+	for (let attempt = 0; attempt < 512 && workLeft > 0; attempt++) {
 		const played = Array<number>(count).fill(0);
 		const remaining = new Set(fixtures);
 		const booked: IndexedRound[] = [];
 		for (const size of bookedSizes) {
 			const laterRounds = limit - booked.length - 1;
-			let required = 0;
+			let required = 0n;
 			for (let id = 0; id < count; id++) {
-				if (played[id] + laterRounds < minimum) required |= 1 << id;
+				if (played[id] + laterRounds < minimum) required |= 1n << BigInt(id);
 			}
 			const eligible = [...remaining].filter((f) => f.players.every((id) => played[id] < maximum));
 			workLeft -= remaining.size;
@@ -207,7 +212,10 @@ function repackBooking(rounds: IndexedRound[], count: number, limit: number): In
 					seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 					const priority = fixture.players.reduce(
 						(score, id) =>
-							score - played[id] - (played[id] >= minimum ? 2 : 0) + (required & (1 << id) ? 2 : 0),
+							score -
+							played[id] -
+							(played[id] >= minimum ? 2 : 0) +
+							(required & (1n << BigInt(id)) ? 2 : 0),
 						(2 * seed) / 0x100000000
 					);
 					return { fixture, priority };
@@ -216,20 +224,22 @@ function repackBooking(rounds: IndexedRound[], count: number, limit: number): In
 				.map((entry) => entry.fixture);
 			const selected: typeof fixtures = [];
 			let nodes = 0;
-			function fillRound(available: typeof fixtures, missing: number): boolean {
-				if (selected.length === size) return missing === 0;
-				if (++nodes > 150 || workLeft <= 0) return false;
+			function fillRound(available: typeof fixtures, missing: bigint): boolean {
+				if (selected.length === size) return missing === 0n;
+				if (++nodes > 400 || workLeft <= 0) return false;
 				// Start with a player who must appear in every remaining round to reach the minimum.
 				const requiredPlayer = missing & -missing;
 				for (const [i, game] of available.entries()) {
-					if (workLeft <= 0 || nodes > 150) break;
-					if (requiredPlayer && !(requiredPlayer & game.mask)) continue;
+					if (workLeft <= 0 || nodes > 400) break;
+					if (requiredPlayer !== 0n && (requiredPlayer & game.mask) === 0n) continue;
+					const nextMissing = missing & ~game.mask;
+					if (selected.length + 1 === size && nextMissing !== 0n) continue;
 					selected.push(game);
 					workLeft -= available.length;
 					const compatible = available.filter(
-						(other, j) => (requiredPlayer || j > i) && !(game.mask & other.mask)
+						(other, j) => (requiredPlayer !== 0n || j > i) && (game.mask & other.mask) === 0n
 					);
-					if (fillRound(compatible, missing & ~game.mask)) return true;
+					if (fillRound(compatible, nextMissing)) return true;
 					selected.pop();
 				}
 				return false;
@@ -247,13 +257,19 @@ function repackBooking(rounds: IndexedRound[], count: number, limit: number): In
 			courts,
 			rounds.length - limit
 		);
-		if (tail.length <= rounds.length - limit) return [...booked, ...orderRounds(tail, count)];
+		if (tail.length <= rounds.length - limit)
+			return [...orderRounds(booked, count), ...orderRounds(tail, count)];
 	}
 	return rounds;
 }
 
 /** Keep the full draw, selecting the fullest, most even set of rounds for the booking. */
-function prioritizeBooking(rounds: IndexedRound[], count: number, limit: number): IndexedRound[] {
+function prioritizeBooking(
+	rounds: IndexedRound[],
+	count: number,
+	limit: number,
+	slotsPerMatch = 4
+): IndexedRound[] {
 	if (!(limit > 0 && limit < rounds.length)) return rounds;
 	const entries = rounds.map((round, index) => ({ index, active: round.flat(2), round }));
 	const originalCounts = Array<number>(count).fill(0);
@@ -263,6 +279,13 @@ function prioritizeBooking(rounds: IndexedRound[], count: number, limit: number)
 	let bestSpread = Math.max(1, Math.max(...originalCounts) - Math.min(...originalCounts));
 	let bestSlots = originalCounts.reduce((sum, games) => sum + games, 0);
 	let bestCost = originalCounts.reduce((sum, games) => sum + games * games, 0);
+	const maxBookedSlots = [...entries]
+		.sort((a, b) => b.active.length - a.active.length)
+		.slice(0, limit)
+		.reduce((sum, entry) => sum + entry.active.length, 0);
+	let bestFull = entries;
+	let bestFullSpread = Infinity;
+	let bestFullCost = Infinity;
 	const attempts = count <= 32 && rounds.length <= 128 ? Math.min(16, rounds.length) : 1;
 	for (let attempt = 0; attempt < attempts; attempt++) {
 		const start = Math.floor((attempt * entries.length) / attempts);
@@ -304,35 +327,55 @@ function prioritizeBooking(rounds: IndexedRound[], count: number, limit: number)
 		const spread = Math.max(1, Math.max(...played) - Math.min(...played));
 		const slots = played.reduce((sum, games) => sum + games, 0);
 		if (
-			spread < bestSpread ||
+			spread < bestFullSpread ||
+			(spread === bestFullSpread && cost < bestFullCost)
+		) {
+			bestFullSpread = spread;
+			bestFullCost = cost;
+			bestFull = [...keepOrder([...booked]), ...keepOrder([...later])];
+		}
+		if (
+			(slots > bestSlots && spread <= 1) ||
+			(spread < bestSpread && slots >= bestSlots) ||
 			(spread === bestSpread && (slots > bestSlots || (slots === bestSlots && cost < bestCost)))
 		) {
 			bestSpread = spread;
 			bestSlots = slots;
 			bestCost = cost;
-			best = [...keepOrder(booked), ...keepOrder(later)];
+			best = [...keepOrder([...booked]), ...keepOrder([...later])];
 		}
-		if (Math.max(...played) - Math.min(...played) <= 1) break;
+		if (Math.max(...played) - Math.min(...played) <= 1 && slots === maxBookedSlots) break;
 	}
 	const ordered = best.map((entry) => entry.round);
-	// The bounded fixture search uses one bit per player; larger draws keep the whole-round result.
-	return bestSpread > 1 && count <= 32 ? repackBooking(ordered, count, limit) : ordered;
+	if (bestSpread > 1 || bestSlots < maxBookedSlots) {
+		const target = bestSlots < maxBookedSlots ? bestFull.map((entry) => entry.round) : ordered;
+		const repacked = repackBooking(target, count, limit, slotsPerMatch);
+		if (repacked !== target) return repacked;
+	}
+	return ordered;
 }
 
-function materializeRounds(rounds: IndexedRound[], players: Player[], bookedRounds = 0): Round[] {
+function materializeRounds(
+	rounds: IndexedRound[],
+	players: Player[],
+	bookedRounds = 0,
+	slotsPerMatch = 4
+): Round[] {
 	const ordered = orderRounds(rounds, players.length);
-	return prioritizeBooking(ordered, players.length, bookedRounds).map((round, index) => {
-		const active = new Set(round.flat(2));
-		return {
-			number: index + 1,
-			matches: round.map(([team1, team2], court) => ({
-				court: court + 1,
-				team1: team1.map((player) => players[player]),
-				team2: team2.map((player) => players[player])
-			})),
-			byes: players.filter((_, player) => !active.has(player))
-		};
-	});
+	return prioritizeBooking(ordered, players.length, bookedRounds, slotsPerMatch).map(
+		(round, index) => {
+			const active = new Set(round.flat(2));
+			return {
+				number: index + 1,
+				matches: round.map(([team1, team2], court) => ({
+					court: court + 1,
+					team1: team1.map((player) => players[player]),
+					team2: team2.map((player) => players[player])
+				})),
+				byes: players.filter((_, player) => !active.has(player))
+			};
+		}
+	);
 }
 
 export const DEFAULT_AMERICANO_LEVEL = 5;
@@ -675,5 +718,5 @@ export function generateTeamSchedule(config: AmericanoConfig): Round[] {
 		}
 	}
 	rounds.push(...packMatches(overflow, courts));
-	return materializeRounds(rounds, players);
+	return materializeRounds(rounds, players, config.bookedRounds, 2);
 }

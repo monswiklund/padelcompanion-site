@@ -16,29 +16,29 @@ export const HELP_WINNERS_INTRO = {
 A skill-based court promotion system where winners move up and losers move down.
 
 **How it works:**
-• Court 1 is the "Winners Court" (highest)
+• Court 1 is the "Winners Court" (top court)
 • Winners take the higher courts among the players selected for the next round
-• When players are waiting, those with fewer matches have priority
-• Split Partners rotates teammates on each court
+• When players wait in the standby queue, those with fewer matches play first
+• Twist Mode ("Split Partners") rotates teammates on each court
 
 **✅ Pros:**
 • Competitive and exciting
 • Natural skill separation
-• Everyone plays at their level
+• Everyone rotates in fairly when courts are full
 
 **⚠️ Cons:**
 • Can feel discouraging for beginners
-• Needs 8+ players for best experience
+• Needs 8+ players for multi-court movement
 
 **Recommended Setup:**
-• 8-16 players
-• 2-4 courts
-• Enable "Twist Mode" for partner variety
+• 4–16+ players (non-multiples of 4 rotate through the queue)
+• Configurable court count up to 1 court per 4 players
+• Keep "Twist Mode" on for partner variety
   `.trim()
 };
 
-const individualStandingsRule =
-	'The player with the most points wins by default. Ties go to the player with more wins, then more draws, then fewer points conceded. Players still tied share the place.';
+const standingsRule =
+	'Total points win by default. Ties go to more wins, then more draws, then fewer points conceded. Players still tied share the place.';
 
 export const HELP_AMERICANO = {
 	title: 'Americano Format',
@@ -50,7 +50,7 @@ A round-robin format where everyone plays WITH every other player at least once.
 • Partners rotate each round
 • Fixed schedule generated upfront
 • Individual points accumulate
-• ${individualStandingsRule}
+• ${standingsRule}
 
 **✅ Pros:**
 • Fair - everyone plays together
@@ -80,7 +80,7 @@ Dynamic doubles based on the current standings and previous matchups.
 • Players with fewer matches get priority for available places
 • Your pairing pattern determines how players are teamed up
 • Creates balanced teams each round
-• ${individualStandingsRule}
+• ${standingsRule}
 
 **✅ Pros:**
 • Self-balancing teams
@@ -109,7 +109,7 @@ Fixed teams play round-robin against all other teams.
 • Pre-set 2-person teams
 • All teams play each other
 • Team points accumulate
-• Best team wins
+• ${standingsRule}
 
 **✅ Pros:**
 • Team chemistry builds
@@ -135,9 +135,9 @@ Fixed teams with dynamic matchups based on rankings.
 
 **How it works:**
 • Pre-set teams stay together
-• Matchups based on team rankings
+• Matchups based on live team standings
 • Teams with fewer matches get priority for available courts
-• Creates balanced matches
+• Top-ranked matchup takes Court 1
 
 **✅ Pros:**
 • Team chemistry + competitive balance
@@ -149,7 +149,28 @@ Fixed teams with dynamic matchups based on rankings.
 **Recommended Setup:**
 • 4-8 teams
 • 2 courts
-• "Race to 21" scoring
+• "Total Points" (24) or "Race to 21" scoring
+  `.trim()
+};
+
+export const HELP_DIVISION = {
+	title: 'Division Format',
+	content: `
+**What is it?**
+League-style round robin grouped by division, followed by Top 4 playoffs.
+
+**How it works:**
+• Assign teams to one or more divisions, each with its own courts
+• Every division plays a complete round robin (Win = 3 MP, Draw = 1 MP, Loss = 0 MP)
+• Ties break by point difference, most points scored, or shared rank
+• After league rounds finish, the top 4 teams per division advance to Semifinals and Final
+
+**✅ Pros:**
+• True league standings by skill group
+• Clear qualification and knockout finish
+
+**⚠️ Cons:**
+• Teams stay fixed within their division
   `.trim()
 };
 
@@ -157,11 +178,11 @@ export const HELP_BRACKET = {
 	title: 'Bracket Tournament',
 	content: `
 **What is it?**
-Single or double elimination - lose and you're out!
+Single elimination knockout — win to advance, lose and you're out!
 
 **How it works:**
-• Bracket seeding determines matchups
-• Win to advance, lose and you're eliminated
+• First-round byes are distributed evenly when team count isn't a power of 2
+• Win to advance; tied scores do not advance a winner
 • Finals determine the champion
 
 **✅ Pros:**
@@ -174,9 +195,7 @@ Single or double elimination - lose and you're out!
 • Short for some participants
 
 **Recommended Setup:**
-• 4, 8, or 16 teams (power of 2)
-• Single elimination for speed
-• Dual bracket for double chances
+• 4, 8, or 16 teams (any count from 4 to 128 works with automatic byes)
   `.trim()
 };
 
@@ -184,15 +203,15 @@ export const HELP_SCORING = {
 	title: 'Scoring Options',
 	content: `
 **Total Points**
-Play to a fixed total (e.g., 24 points).
+Play to a fixed total (e.g., 24 points, adjustable by 2 up to 64).
 Good for consistent match lengths.
 
 **Race To**
-First to reach target wins (e.g., first to 21).
+First team to reach the target wins (e.g., Race to 14 or Race to 21, adjustable by 1 up to 64).
 More competitive, variable length.
 
 **Timed**
-Play for set minutes, highest score wins.
+Play for set minutes (e.g., 11 minutes), highest score wins.
 Predictable timing for scheduling.
   `.trim()
 };

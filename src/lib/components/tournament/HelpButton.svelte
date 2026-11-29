@@ -41,6 +41,7 @@
 							<button
 								{...tooltipProps}
 								{...dialogProps}
+								type="button"
 								class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-lg border border-border bg-foreground/5 font-display text-xs font-semibold text-muted-foreground transition-all hover:bg-foreground hover:text-background"
 								aria-label={`Help: ${title}`}
 							>
@@ -98,6 +99,7 @@
 									<p class="text-xs font-semibold tracking-normal text-accent-ink">Quick help</p>
 								</div>
 								<Dialog.Close
+									type="button"
 									aria-label="Close help"
 									class="control-button control-ghost control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 								>
@@ -110,7 +112,7 @@
 								<Dialog.Description
 									class="space-y-4 font-sans text-xs leading-relaxed text-muted-foreground"
 								>
-									{#each lines as line}
+									{#each lines as line, idx (idx)}
 										<span class={line.isBullet ? 'ml-4 block list-item' : 'block'}>
 											{#if line.icon}<Icons
 													name={line.icon}
@@ -125,12 +127,11 @@
 
 							<!-- Footer -->
 							<div class="flex justify-center border-t border-border bg-foreground/[0.01] p-5">
-								<Dialog.Close>
-									<button
-										class="control-button control-ghost min-h-[44px] px-4 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
-									>
-										UNDERSTOOD
-									</button>
+								<Dialog.Close
+									type="button"
+									class="control-button control-ghost min-h-[44px] min-w-[44px] px-4 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
+								>
+									UNDERSTOOD
 								</Dialog.Close>
 							</div>
 						</GlassCard>

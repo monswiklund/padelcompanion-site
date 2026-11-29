@@ -5,7 +5,7 @@
 	import Header from '$lib/components/Header.svelte';
 	import Snackbar from '$lib/components/Snackbar.svelte';
 	import Footer from '$lib/components/Footer.svelte';
-	import { activeModal } from '$lib/tournament/core/modals';
+	import { activeModal, type ModalState } from '$lib/tournament/core/modals';
 	import { fade, scale } from 'svelte/transition';
 	import { Dialog } from 'bits-ui';
 
@@ -15,12 +15,12 @@
 	);
 	let modalVal = $state('');
 	let open = $state(false);
-	let modal = $state<any>(null);
+	let modal = $state<ModalState | null>(null);
 
 	activeModal.subscribe((value) => {
 		modal = value;
 		open = Boolean(value?.isOpen);
-		if (value?.type === 'input') modalVal = '';
+		if (value?.type === 'input') modalVal = value.initialValue ?? '';
 	});
 
 	function handleOpenChange(value: boolean) {
@@ -97,14 +97,17 @@
 
 						{#if modal?.type === 'input'}
 							<label class="mb-6 block">
-								<span class="data-label mb-2 block text-muted-foreground">Value</span>
+								<span class="data-label mb-2 block text-muted-foreground"
+									>{modal.inputLabel || 'Value'}</span
+								>
 								<input
 									type="text"
 									enterkeyhint="done"
 									bind:value={modalVal}
 									placeholder={modal.placeholder || 'Enter value...'}
 									class="control-field min-h-12 w-full border border-border bg-background px-4 text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none"
-									onkeydown={(event) => event.key === 'Enter' && handleConfirm()}
+									onkeydown={(event) =>
+										event.key === 'Enter' && !event.isComposing && handleConfirm()}
 									use:focusOnMount
 								/>
 							</label>
@@ -114,7 +117,7 @@
 							<div
 								class="custom-scrollbar mb-6 max-h-[460px] overflow-y-auto border-y border-border"
 							>
-								{#each modal.standings as player}
+								{#each modal.standings as player (`${player.currentRank}-${player.name}`)}
 									<div
 										class="grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 border-b border-border p-3 last:border-b-0 {player.currentRank <=
 										3
@@ -137,18 +140,21 @@
 							{#if modal?.type === 'confirm'}
 								{#if modal.secondaryText && modal.onSecondary}
 									<button
+										type="button"
 										class="control-button control-secondary min-h-12 border border-border bg-transparent px-5 font-bold text-foreground hover:bg-muted"
-										onclick={() => modal.onSecondary?.()}
+										onclick={() => modal?.onSecondary?.()}
 									>
 										{modal.secondaryText}
 									</button>
 								{/if}
 								<Dialog.Close
-									class="control-button control-ghost min-h-12 border border-transparent px-5 font-bold text-muted-foreground  hover:bg-muted hover:text-foreground"
+									type="button"
+									class="control-button control-ghost min-h-12 border border-transparent px-5 font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
 								>
 									Cancel
 								</Dialog.Close>
 								<button
+									type="button"
 									class="control-button min-h-12 px-5 font-bold {modal.isDanger
 										? 'control-danger-solid'
 										: 'control-primary'}"
@@ -158,19 +164,22 @@
 								</button>
 							{:else if modal?.type === 'input'}
 								<Dialog.Close
-									class="control-button control-ghost min-h-12 border border-transparent px-5 font-bold text-muted-foreground  hover:bg-muted"
+									type="button"
+									class="control-button control-ghost min-h-12 border border-transparent px-5 font-bold text-muted-foreground hover:bg-muted"
 								>
 									Cancel
 								</Dialog.Close>
 								<button
+									type="button"
 									class="control-button control-primary min-h-12 bg-accent px-5 font-bold text-accent-foreground"
 									onclick={handleConfirm}
 								>
-									Add
+									{modal.confirmText || 'Add'}
 								</button>
 							{:else if modal?.type === 'alert' || modal?.type === 'info' || modal?.type === 'standings'}
 								<Dialog.Close
-									class="control-button control-primary min-h-12 bg-accent px-6 font-bold text-accent-foreground "
+									type="button"
+									class="control-button control-primary min-h-12 bg-accent px-6 font-bold text-accent-foreground"
 								>
 									{modal.type === 'standings' ? 'Done' : 'OK'}
 								</Dialog.Close>

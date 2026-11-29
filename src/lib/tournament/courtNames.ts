@@ -76,7 +76,7 @@ export function getCourtDisplayName(
 
 	if (
 		state.courtFormat === 'custom' &&
-		typeof state.customCourtNames[courtNum - 1] === 'string' &&
+		typeof state.customCourtNames?.[courtNum - 1] === 'string' &&
 		state.customCourtNames[courtNum - 1]
 	) {
 		return state.customCourtNames[courtNum - 1];

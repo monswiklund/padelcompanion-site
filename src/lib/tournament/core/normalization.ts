@@ -39,17 +39,25 @@ export function normalizeTournamentState(state: TournamentState): TournamentStat
 	// We only care if we are currently in division format, or if we have divisions that need normalizing
 	// Let's normalize regardless of format so that if they switch, the divisions are sound.
 
-	if (!state.divisions) {
-		state.divisions = [];
-	}
+	const rawDivisions = Array.isArray(state.divisions) ? state.divisions : [];
+	state.divisions = rawDivisions
+		.filter((d): d is DivisionConfig => Boolean(d && typeof d === 'object' && typeof d.name === 'string'))
+		.map((d, index) => ({
+			...d,
+			id: typeof d.id === 'string' && d.id.trim() ? d.id : createId(),
+			name: d.name.replace(/^Division\s+/i, '').trim() || 'A',
+			courts:
+				Number.isFinite(Number(d.courts)) && Number(d.courts) >= 1
+					? Math.floor(Number(d.courts))
+					: state.divisionCourts || 2,
+			order: typeof d.order === 'number' && Number.isFinite(d.order) ? d.order : index
+		}));
 
 	// To maintain id-stability, first populate a map of known divisions
 	const knownDivisionIds = new Set<string>();
 	const knownDivisionNames = new Map<string, DivisionConfig>();
 
 	state.divisions.forEach((d) => {
-		// Clean existing name if it has prefix
-		d.name = d.name.replace(/^Division\s+/i, '').trim();
 		knownDivisionIds.add(d.id);
 		knownDivisionNames.set(d.name.toLowerCase(), d);
 	});
@@ -59,7 +67,7 @@ export function normalizeTournamentState(state: TournamentState): TournamentStat
 
 	// Function to get or create a division matching a name
 	const getOrCreateDivision = (name: string): DivisionConfig => {
-		const cleanName = name.replace(/^Division\s+/i, '').trim();
+		const cleanName = name.replace(/^Division\s+/i, '').trim() || 'A';
 		const lowerName = cleanName.toLowerCase();
 		let div = knownDivisionNames.get(lowerName);
 		if (!div) {
@@ -81,10 +89,13 @@ export function normalizeTournamentState(state: TournamentState): TournamentStat
 		return getOrCreateDivision('A');
 	};
 
-	if (state.players && Array.isArray(state.players)) {
+	if (Array.isArray(state.players)) {
+		state.players = state.players.filter(
+			(p) => Boolean(p && typeof p === 'object' && typeof p.name === 'string')
+		);
 		state.players.forEach((p) => {
 			// If player already has a valid divisionId, they are normalized
-			if (p.divisionId && knownDivisionIds.has(p.divisionId)) {
+			if (typeof p.divisionId === 'string' && knownDivisionIds.has(p.divisionId)) {
 				// Even if ID is valid, ensure the display string is in sync with the config name
 				const div = state.divisions.find((d) => d.id === p.divisionId);
 				if (div) p.division = div.name;
@@ -92,7 +103,7 @@ export function normalizeTournamentState(state: TournamentState): TournamentStat
 			}
 
 			// Read legacy label
-			const legacyLabel = (p.division || '').trim();
+			const legacyLabel = (typeof p.division === 'string' ? p.division : '').trim();
 
 			let targetDivision: DivisionConfig;
 
@@ -107,6 +118,8 @@ export function normalizeTournamentState(state: TournamentState): TournamentStat
 			p.divisionId = targetDivision.id;
 			p.division = targetDivision.name; // Keep display cache in sync
 		});
+	} else {
+		state.players = [];
 	}
 
 	// Invariant 1: Ensure at least one division exists
@@ -120,7 +133,12 @@ export function normalizeTournamentState(state: TournamentState): TournamentStat
 		div.order = index;
 	});
 
-	const existingCourtNames = state.divisionCourtNames || {};
+	const existingCourtNames =
+		state.divisionCourtNames &&
+		typeof state.divisionCourtNames === 'object' &&
+		!Array.isArray(state.divisionCourtNames)
+			? state.divisionCourtNames
+			: {};
 	state.divisionCourtNames = Object.fromEntries(
 		state.divisions.map((div) => [
 			div.id,

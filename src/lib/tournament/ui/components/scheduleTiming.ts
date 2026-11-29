@@ -13,10 +13,8 @@ function getPlannedStartTimestamp(plannedStartTime?: string): number {
 }
 
 function getScheduleAnchorTimestamp(state: TournamentState): number {
-	const hasPlayedRounds = state.schedule.some((round) => round.completed);
-
+	if (state.sessionStartedAt) return state.sessionStartedAt;
 	if (state.roundStartedAt) return state.roundStartedAt;
-	if (hasPlayedRounds && state.sessionStartedAt) return state.sessionStartedAt;
 
 	return getPlannedStartTimestamp(state.plannedStartTime);
 }

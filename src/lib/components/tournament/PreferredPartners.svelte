@@ -75,7 +75,7 @@
 					<button
 						type="button"
 						onclick={() => (isAdding = true)}
-						class="control-button control-primary hover:text-accent-hover rounded-xl border border-accent/10 bg-accent/5 px-3.5 py-1.5 text-xs font-bold text-accent-ink transition-all hover:border-accent/20 hover:bg-accent/10"
+						class="control-button control-primary hover:text-accent-dark rounded-xl border border-accent/10 bg-accent/5 px-3.5 py-1.5 text-xs font-bold text-accent-ink transition-all hover:border-accent/20 hover:bg-accent/10"
 					>
 						Add Pair
 					</button>
@@ -120,6 +120,7 @@
 					<div class="flex flex-col items-center gap-2 sm:flex-row">
 						<Select.Root type="single" value={p1?.toString()} onValueChange={(v) => (p1 = v)}>
 							<Select.Trigger
+								aria-label={p1 ? `Select Player 1: ${getPlayerName(p1)}` : 'Select Player 1'}
 								class="control-field control-select flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-background/60 p-3.5 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none sm:flex-1"
 							>
 								{p1 ? getPlayerName(p1) : 'Select Player 1...'}
@@ -133,7 +134,7 @@
 									sideOffset={4}
 								>
 									<Select.Viewport>
-										{#each getAvailablePlayers(p1).filter((p) => String(p.id) !== p2) as p}
+										{#each getAvailablePlayers(p1).filter((p) => String(p.id) !== p2) as p (p.id)}
 											<Select.Item
 												value={p.id.toString()}
 												label={p.name}
@@ -149,6 +150,7 @@
 						<span class="font-display font-semibold text-muted-foreground">&</span>
 						<Select.Root type="single" value={p2?.toString()} onValueChange={(v) => (p2 = v)}>
 							<Select.Trigger
+								aria-label={p2 ? `Select Player 2: ${getPlayerName(p2)}` : 'Select Player 2'}
 								class="control-field control-select flex w-full cursor-pointer items-center justify-between rounded-xl border border-border bg-background/60 p-3.5 font-sans text-xs font-bold text-foreground outline-none focus:border-accent focus:outline-none sm:flex-1"
 							>
 								{p2 ? getPlayerName(p2) : 'Select Player 2...'}
@@ -162,7 +164,7 @@
 									sideOffset={4}
 								>
 									<Select.Viewport>
-										{#each getAvailablePlayers(p2).filter((p) => String(p.id) !== p1) as p}
+										{#each getAvailablePlayers(p2).filter((p) => String(p.id) !== p1) as p (p.id)}
 											<Select.Item
 												value={p.id.toString()}
 												label={p.name}
@@ -180,7 +182,7 @@
 						<button
 							type="button"
 							onclick={() => (isAdding = false)}
-							class="px-4 py-2 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
+							class="control-button control-ghost min-h-11 px-4 py-2 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
 						>
 							Cancel
 						</button>
@@ -188,7 +190,7 @@
 							type="button"
 							disabled={!p1 || !p2}
 							onclick={handleAdd}
-							class="control-button control-primary hover:bg-accent-hover rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold tracking-normal text-accent-foreground shadow-md shadow-accent/15 transition-all disabled:pointer-events-none disabled:opacity-50"
+							class="control-button control-primary hover:bg-accent-dark rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold tracking-normal text-accent-foreground shadow-md shadow-accent/15 transition-all disabled:pointer-events-none disabled:opacity-50"
 						>
 							Confirm Pair
 						</button>

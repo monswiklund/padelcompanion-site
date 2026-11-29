@@ -112,8 +112,9 @@
 									</p>
 								</div>
 								<Dialog.Close
+									type="button"
 									aria-label="Close schedule"
-									class="control-button control-ghost control-icon flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
+									class="control-button control-ghost control-icon flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-foreground/5 text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 								>
 									<span class="text-lg"><Icons name="x" size={16} /></span>
 								</Dialog.Close>
@@ -124,7 +125,7 @@
 								bind:this={containerEl}
 								class="custom-scrollbar flex-1 space-y-5 overflow-y-auto p-6"
 							>
-								{#each fullSchedule as round, rIdx}
+								{#each fullSchedule as round, rIdx (round.number ?? rIdx)}
 									{@const isPlayed = rIdx < schedule.length}
 									{@const currentScheduleRound = schedule[rIdx]}
 									{@const isCurrent =
@@ -141,7 +142,7 @@
 												? 'border-accent bg-accent/[0.03] ring-1 ring-accent/15'
 												: isPlayed
 													? 'border-border bg-foreground/[0.01]'
-													: 'border-border bg-foreground/[0.01] opacity-30 grayscale'
+													: 'border-border bg-muted/30'
 										)}
 									>
 										<div class="mb-5 flex items-center justify-between gap-4">
@@ -192,7 +193,7 @@
 
 										<!-- Matches Grid -->
 										<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-											{#each round.matches as match, mIdx}
+											{#each round.matches as match, mIdx (`${match.court}-${mIdx}`)}
 												{@const playedMatch = activeRound?.matches[mIdx]}
 												{@const hasScores =
 													playedMatch?.score1 != null && playedMatch?.score2 != null}
@@ -222,7 +223,7 @@
 													<div class="flex items-center justify-between gap-4 font-display">
 														<div class="min-w-0 flex-1 text-center">
 															<span
-																class="block truncate text-xs font-bold tracking-normal text-foreground"
+																class="block text-xs font-bold tracking-normal break-words text-foreground"
 															>
 																{match.team1.map((p) => p.name).join(' / ')}
 															</span>
@@ -265,7 +266,7 @@
 
 														<div class="min-w-0 flex-1 text-center">
 															<span
-																class="block truncate text-xs font-bold tracking-normal text-muted-foreground transition-colors group-hover:text-foreground/65"
+																class="block text-xs font-bold tracking-normal break-words text-muted-foreground transition-colors group-hover:text-foreground"
 															>
 																{match.team2.map((p) => p.name).join(' / ')}
 															</span>
@@ -282,12 +283,11 @@
 							<div
 								class="flex shrink-0 justify-center border-t border-border bg-foreground/[0.01] p-5"
 							>
-								<Dialog.Close>
-									<button
-										class="text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
-									>
-										CLOSE SCHEDULE
-									</button>
+								<Dialog.Close
+									type="button"
+									class="control-button control-ghost min-h-[44px] min-w-[44px] px-4 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"
+								>
+									CLOSE SCHEDULE
 								</Dialog.Close>
 							</div>
 						</GlassCard>

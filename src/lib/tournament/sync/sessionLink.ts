@@ -28,18 +28,25 @@ export async function recoverLegacyCloudLink(
 			{}
 		) || {};
 	const checked = new Set<string>();
+	let networkError: unknown = null;
 	for (const link of [links[name.trim()], links.__active, ...Object.values(links)]) {
 		if (!link?.id || !link.shareCode || !link.editToken || checked.has(link.id)) continue;
 		checked.add(link.id);
-		if (await CloudService.matchesLegacySession(link.shareCode, link.id, startedAt)) {
-			return {
-				sessionId: link.id,
-				shareCode: link.shareCode,
-				editToken: link.editToken,
-				updatedAt: link.updatedAt || ''
-			};
+		try {
+			if (await CloudService.matchesLegacySession(link.shareCode, link.id, startedAt)) {
+				return {
+					sessionId: link.id,
+					shareCode: link.shareCode,
+					editToken: link.editToken,
+					updatedAt: link.updatedAt || ''
+				};
+			}
+		} catch (error) {
+			networkError ??= error;
+			continue;
 		}
 	}
+	if (networkError) throw networkError;
 	return null;
 }
 

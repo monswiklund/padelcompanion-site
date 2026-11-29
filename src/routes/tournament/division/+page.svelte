@@ -1,8 +1,9 @@
 <script lang="ts">
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
-	import TournamentIdentity from '$lib/components/tournament/TournamentIdentity.svelte';
 	import HistorySection from '$lib/components/tournament/HistorySection.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
+	import HelpButton from '$lib/components/tournament/HelpButton.svelte';
+	import { HELP_SCORING } from '$lib/tournament/content/help';
 	import { setupStartError } from '$lib/tournament/booking';
 	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
@@ -28,10 +29,11 @@
 
 	// Division specific logic
 	const divisions = $derived(tsState.divisions || []);
+	const pointStep = $derived(tsState.scoringMode === 'total' ? 2 : 1);
+	const currentPoints = $derived(tsState.pointsPerMatch ?? 24);
 
 	let setupReady = $state(false);
 	let activeStep = $state<1 | 2 | 3>(1);
-	let showAdvanced = $state(false);
 
 	$effect(() => {
 		if (isLocked) {
@@ -42,27 +44,16 @@
 	});
 
 	function handleAddDivision() {
-		const newDivs = [...divisions];
-		const letter = String.fromCharCode(65 + newDivs.length);
-		newDivs.push({
-			id: createId(),
-			name: letter,
-			courts: 1,
-			order: newDivs.length
-		});
-		tournament.updateField('divisions', newDivs);
+		tournament.addDivision();
 	}
 
 	function handleRemoveDivision(id: string) {
-		tournament.updateField(
-			'divisions',
-			divisions.filter((d) => d.id !== id)
-		);
+		if (divisions.length <= 1) return;
+		tournament.removeDivision(id);
 	}
 
-	function updateDivision(id: string, key: string, value: any) {
-		const newDivs = divisions.map((d) => (d.id === id ? { ...d, [key]: value } : d));
-		tournament.updateField('divisions', newDivs);
+	function updateDivision(id: string, key: 'name' | 'courts', value: string | number) {
+		tournament.updateDivision(id, key, value);
 	}
 
 	function getDivisionColorClass(name: string) {
@@ -82,16 +73,6 @@
 		];
 		const code = norm.charCodeAt(0) || 65;
 		return colors[code % colors.length];
-	}
-
-	function getDivisionTextColorClass(name: string) {
-		const norm = (name || '').trim().toUpperCase();
-		if (norm.startsWith('A')) return 'text-destructive';
-		if (norm.startsWith('B')) return 'text-foreground';
-		if (norm.startsWith('C')) return 'text-success';
-		if (norm.startsWith('D')) return 'text-warning-ink';
-		if (norm.startsWith('E')) return 'text-foreground';
-		return 'text-accent-ink';
 	}
 
 	function getDefaultDivision() {
@@ -142,15 +123,19 @@
 			.split('\n')
 			.map((n) => n.trim())
 			.filter(Boolean);
+		const existingNames = new Set(tsState.players.map((p) => p.name.trim().toLowerCase()));
+		const defaultDivision = getDefaultDivision();
 		names.forEach((name) => {
-			const defaultDivision = getDefaultDivision();
-			tournament.addPlayer({
-				id: createId(),
-				name,
-				lockedCourt: null,
-				divisionId: defaultDivision.id,
-				division: defaultDivision.name
-			});
+			if (!existingNames.has(name.toLowerCase())) {
+				tournament.addPlayer({
+					id: createId(),
+					name,
+					lockedCourt: null,
+					divisionId: defaultDivision.id,
+					division: defaultDivision.name
+				});
+				existingNames.add(name.toLowerCase());
+			}
 		});
 	}
 
@@ -163,7 +148,7 @@
 				const defaultDivision = getDefaultDivision();
 				tournament.addPlayer({
 					id: createId(),
-					name: `Player ${nextNum}`,
+					name: `Team ${nextNum}`,
 					lockedCourt: null,
 					divisionId: defaultDivision.id,
 					division: defaultDivision.name
@@ -180,6 +165,17 @@
 		}
 	}
 
+	function commitTeamCount(input: HTMLInputElement) {
+		const parsed = Number.parseInt(input.value, 10);
+		if (!Number.isFinite(parsed)) {
+			input.value = String(playerCount);
+			return;
+		}
+		const clamped = Math.min(128, Math.max(4, parsed));
+		input.value = String(clamped);
+		handleSliderChange(clamped);
+	}
+
 	async function handleGenerate() {
 		await generateSchedule();
 	}
@@ -187,7 +183,7 @@
 	onMount(() => {
 		tournament.initForFormat('division');
 		// Safeguard to ensure at least one division exists
-		if (divisions.length === 0) {
+		if ((tournament.state.divisions || []).length === 0) {
 			handleAddDivision();
 		}
 		setupReady = true;
@@ -230,7 +226,7 @@
 						{tsState.tournamentName || 'Division setup'}
 					</h1>
 					{#if tsState.tournamentNotes}
-						<p class="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+						<p class="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
 							{tsState.tournamentNotes}
 						</p>
 					{/if}
@@ -261,7 +257,7 @@
 								: 'border-transparent text-muted-foreground hover:text-foreground'}"
 						>
 							<span class="mr-1.5 opacity-50">2.</span>
-							Players
+							Teams
 						</button>
 						<button
 							type="button"
@@ -344,8 +340,8 @@
 												<div class="flex items-center gap-3">
 													<div class="flex flex-col items-end">
 														<span
-															class="mb-1 text-[7px] font-semibold tracking-normal text-muted-foreground"
-															>COURTS</span
+															class="mb-1 text-xs font-semibold tracking-normal text-muted-foreground"
+															>Courts</span
 														>
 														<div
 															class="flex min-h-[48px] items-center overflow-hidden rounded-card border border-border bg-background"
@@ -375,7 +371,8 @@
 													</div>
 													<button
 														type="button"
-														class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center border border-border bg-muted/30 text-muted-foreground transition-all hover:border-border hover:bg-peach hover:text-destructive"
+														disabled={divisions.length <= 1}
+														class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center border border-border bg-muted/30 text-muted-foreground transition-all hover:border-border hover:bg-peach hover:text-destructive disabled:cursor-not-allowed disabled:opacity-30"
 														aria-label={`Remove division ${div.name}`}
 														onclick={() => handleRemoveDivision(div.id)}
 													>
@@ -387,34 +384,39 @@
 									</div>
 								</div>
 
-								<!-- Number of Players Slider -->
+								<!-- Number of Teams Slider -->
 								<div class="flex flex-col gap-2 pt-2">
 									<div
 										class="flex items-center justify-between text-xs font-semibold tracking-normal text-muted-foreground"
 									>
-										<span>Number of Players</span>
+										<label for="div-team-count">Number of Teams</label>
 										<div class="flex items-center gap-1.5">
 											<input
+												id="div-team-count"
 												type="number"
 												min="4"
 												max="128"
+												inputmode="numeric"
 												value={playerCount}
-												oninput={(e) => {
-													const val = parseInt((e.target as HTMLInputElement).value) || 4;
-													const clamped = Math.min(128, Math.max(4, val));
-													handleSliderChange(clamped);
+												onchange={(e) => commitTeamCount(e.currentTarget)}
+												onblur={(e) => commitTeamCount(e.currentTarget)}
+												onkeydown={(e) => {
+													if (e.key === 'Enter' && !e.isComposing) {
+														commitTeamCount(e.currentTarget);
+													}
 												}}
 												class="control-field h-[48px] w-14 [appearance:textfield] border border-border bg-background py-0.5 text-center text-base font-semibold text-accent-ink focus:border-accent focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 											/>
-											<span class="text-xs font-semibold text-accent-ink">Players</span>
+											<span class="text-xs font-semibold text-accent-ink">Teams</span>
 										</div>
 									</div>
 									<input
 										type="range"
+										aria-label="Number of Teams slider"
 										min="4"
 										max="64"
 										step="1"
-										value={playerCount}
+										value={Math.min(64, Math.max(4, playerCount))}
 										oninput={(e) => {
 											const val = parseInt((e.target as HTMLInputElement).value);
 											handleSliderChange(val);
@@ -431,26 +433,40 @@
 
 									<!-- Advanced Settings -->
 									<div class="mt-6 border-t border-border pt-6">
-										<h4
-											class="mb-4 text-left text-xs font-semibold tracking-normal text-muted-foreground"
-										>
-											Advanced Settings
-										</h4>
+										<div class="mb-4 flex items-center gap-2">
+											<h4 class="text-left text-xs font-semibold tracking-normal text-muted-foreground">
+												Advanced Settings
+											</h4>
+											<HelpButton title={HELP_SCORING.title} content={HELP_SCORING.content} />
+										</div>
 
 										<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 											<!-- Scoring Mode -->
 											<div class="flex flex-col gap-2">
-												<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-													>Scoring Mode</span
+												<label
+													for="div-scoring-mode"
+													class="text-xs font-semibold tracking-normal text-muted-foreground"
+													>Scoring Mode</label
 												>
 												<div class="relative">
 													<select
+														id="div-scoring-mode"
 														value={tsState.scoringMode || 'total'}
-														onchange={(e) =>
-															tournament.updateField(
-																'scoringMode',
-																(e.target as HTMLSelectElement).value
-															)}
+														onchange={(e) => {
+															const mode = (e.target as HTMLSelectElement).value as
+																| 'total'
+																| 'race'
+																| 'time';
+															tournament.updateField('scoringMode', mode);
+															const presets: Record<string, number> = {
+																total: 24,
+																race: 14,
+																time: 11
+															};
+															if (presets[mode]) {
+																tournament.updateField('pointsPerMatch', presets[mode]);
+															}
+														}}
 														class="control-field min-h-[48px] w-full cursor-pointer appearance-none border border-border bg-background px-4 py-2.5 text-base text-foreground focus:border-accent focus:outline-none"
 													>
 														<option value="total">Total Points</option>
@@ -479,29 +495,27 @@
 												>
 													<button
 														type="button"
+														aria-label="Decrease target points (-)"
 														class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center border border-border bg-muted text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50"
-														disabled={(tsState.pointsPerMatch ?? 24) <= 4}
+														disabled={currentPoints <= 4}
 														onclick={() =>
 															tournament.updateField(
 																'pointsPerMatch',
-																(tsState.pointsPerMatch ?? 24) -
-																	(tsState.scoringMode === 'time' ? 1 : 2)
+																Math.max(4, currentPoints - pointStep)
 															)}
 													>
 														−
 													</button>
-													<span class="text-xs font-semibold text-foreground"
-														>{tsState.pointsPerMatch ?? 24}</span
-													>
+													<span class="text-xs font-semibold text-foreground">{currentPoints}</span>
 													<button
 														type="button"
+														aria-label="Increase target points (+)"
 														class="control-button control-secondary control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center border border-border bg-muted text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50"
-														disabled={(tsState.pointsPerMatch ?? 24) >= 50}
+														disabled={currentPoints >= 64}
 														onclick={() =>
 															tournament.updateField(
 																'pointsPerMatch',
-																(tsState.pointsPerMatch ?? 24) +
-																	(tsState.scoringMode === 'time' ? 1 : 2)
+																Math.min(64, currentPoints + pointStep)
 															)}
 													>
 														+
@@ -511,11 +525,14 @@
 
 											<!-- Tiebreaker -->
 											<div class="flex flex-col gap-2 sm:col-span-2">
-												<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-													>Tiebreaker</span
+												<label
+													for="div-tiebreaker"
+													class="text-xs font-semibold tracking-normal text-muted-foreground"
+													>Tiebreaker</label
 												>
 												<div class="relative">
 													<select
+														id="div-tiebreaker"
 														value={tsState.tiebreaker || 'difference'}
 														onchange={(e) =>
 															tournament.updateField(
@@ -547,8 +564,8 @@
 									onRemove={handleRemovePlayer}
 									onClear={handleClearPlayers}
 									onImport={handleImportPlayers}
-									title="Players"
-									singularTitle="Player"
+									title="Teams"
+									singularTitle="Team"
 									showDivisions={true}
 									onCycleDivision={handleCycleDivision}
 								/>
@@ -562,7 +579,7 @@
 									</h4>
 
 									<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-										{#each divisions as d}
+										{#each divisions as d (d.id)}
 											{@const divPlayers = tsState.players.filter(
 												(p) =>
 													p.divisionId === d.id || (!p.divisionId && (p.division || 'A') === d.name)
@@ -581,26 +598,24 @@
 													</span>
 													<span class="text-xs font-semibold text-muted-foreground">
 														{divPlayers.length}
-														{divPlayers.length === 1 ? 'Player' : 'Players'}
+														{divPlayers.length === 1 ? 'Team' : 'Teams'}
 													</span>
 												</div>
 
-												<!-- Player Names -->
+												<!-- Team Names -->
 												<ul
 													class="custom-scrollbar max-h-[160px] flex-1 space-y-1.5 overflow-y-auto pr-1"
 												>
-													{#each divPlayers as p, pIdx}
-														<li
-															class="flex items-center gap-2 truncate text-xs font-bold text-foreground"
-														>
-															<span class="text-xs font-semibold text-muted-foreground"
+													{#each divPlayers as p, pIdx (p.id)}
+														<li class="flex items-start gap-2 text-xs font-bold text-foreground">
+															<span class="shrink-0 text-xs font-semibold text-muted-foreground"
 																>{(pIdx + 1).toString().padStart(2, '0')}</span
 															>
-															<span class="truncate">{p.name}</span>
+															<span class="min-w-0 break-words">{p.name}</span>
 														</li>
 													{:else}
 														<li class="text-xs font-bold text-muted-foreground italic">
-															No players assigned
+															No teams assigned
 														</li>
 													{/each}
 												</ul>
@@ -613,7 +628,7 @@
 
 						<!-- Large Action button at the bottom of the card content -->
 						<div class="mt-4 w-full space-y-3">
-							{#if isReadyToGenerate}<BookingPreview />{:else}<p
+							{#if playerCount >= 2}<BookingPreview {setupError} />{:else}<p
 									role="status"
 									class="text-sm font-semibold text-warning-ink"
 								>

@@ -42,12 +42,16 @@ export function followPlayer(state: TournamentState, id: string) {
 				: 'Waiting for the draw'
 		};
 	}
+	const formatCourt = (courtNum: number, division?: string) => {
+		const court = getCourtDisplayName(state as any, courtNum, division);
+		return `${state.courtFormat === 'number' && /^\d+$/.test(court) ? 'Court ' : ''}${court}`;
+	};
 	if (state.format === 'winners-court') {
 		for (const [pool, side] of Object.entries<WCSideState>(state.winnersCourt?.sides ?? {})) {
 			const court = side.courts.find(includesPlayer);
 			if (court)
 				return {
-					now: `Pool ${pool} · Round ${side.round} · Court ${court.id}`,
+					now: `Pool ${pool} · Round ${side.round} · ${formatCourt(court.id)}`,
 					detail: matchup(court)
 				};
 			if (side.queue.some(isPlayer))
@@ -62,14 +66,40 @@ export function followPlayer(state: TournamentState, id: string) {
 	function assignment(round: Round) {
 		const match = round.matches.find(includesPlayer);
 		if (!match) return;
-		const court = getCourtDisplayName(state, match.court, match.team1[0]?.division);
 		return {
-			title: `${round.name ?? 'Round ' + round.number} · ${state.courtFormat === 'number' && /^\d+$/.test(court) ? 'Court ' : ''}${court}`,
+			title: `${round.name ?? 'Round ' + round.number} · ${formatCourt(match.court, match.team1[0]?.division)}`,
 			detail: matchup(match)
 		};
 	}
 	const current = active && !active.completed ? assignment(active) : undefined;
 	const resting = active && !active.completed && active.byes?.some(isPlayer);
+	const isPlayoff = active?.name === 'Semifinal' || active?.name === 'Final';
+	let playoffByeStatus: string | undefined;
+	if (resting && isPlayoff) {
+		const playoffMatches = state.schedule
+			.filter((r) => r.name === 'Semifinal' || r.name === 'Final')
+			.flatMap((r) => r.matches)
+			.filter(includesPlayer);
+		const lostPlayoff = playoffMatches.some(
+			(m) =>
+				m.score1 != null &&
+				m.score2 != null &&
+				((m.team1.some(isPlayer) && m.score1 < m.score2) ||
+					(m.team2.some(isPlayer) && m.score2 < m.score1))
+		);
+		const wonSemifinal = playoffMatches.some(
+			(m) =>
+				m.score1 != null &&
+				m.score2 != null &&
+				((m.team1.some(isPlayer) && m.score1 > m.score2) ||
+					(m.team2.some(isPlayer) && m.score2 > m.score1))
+		);
+		playoffByeStatus = lostPlayoff
+			? 'Eliminated'
+			: wonSemifinal && active?.name === 'Semifinal'
+				? 'Qualified for Final'
+				: 'Not in playoffs';
+	}
 	const future = (state.allRounds ?? []).slice(state.schedule.length);
 	let next;
 	for (const round of future) {
@@ -80,7 +110,7 @@ export function followPlayer(state: TournamentState, id: string) {
 		now:
 			current?.title ??
 			(resting
-				? `Resting · Round ${active.number}`
+				? (playoffByeStatus ?? `Resting · Round ${active.number}`)
 				: active?.completed
 					? `Round ${active.number} finished`
 					: 'Waiting for a match'),

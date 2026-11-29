@@ -1,10 +1,15 @@
 /** Dynamic Mexicano pairing with indivisible preferred partnerships. */
 import { shuffleArray } from '../../shared/utils';
+import { compareStandings, rankingValue, type Standing } from './playerStats';
 
 interface Player {
 	id: string | number;
 	name: string;
 	points?: number;
+	wins?: number;
+	draws?: number;
+	pointsLost?: number;
+	matchPoints?: number;
 	byeCount?: number;
 	played?: number;
 	rotationCredit?: number;
@@ -35,29 +40,53 @@ interface Pairing {
 	team2: Player[];
 }
 
-const average = (entity: Entity, field: 'points' | 'played' | 'byeCount' | 'rotationCredit') =>
-	entity.players.reduce((sum, player) => sum + (player[field] || 0), 0) / entity.players.length;
+const average = (
+	entity: Entity,
+	field:
+		| 'points'
+		| 'wins'
+		| 'draws'
+		| 'pointsLost'
+		| 'matchPoints'
+		| 'played'
+		| 'byeCount'
+		| 'rotationCredit'
+) => entity.players.reduce((sum, player) => sum + (player[field] || 0), 0) / entity.players.length;
+const entityStanding = (entity: Entity): Standing =>
+	entity.players.length === 1
+		? entity.players[0]
+		: {
+				id: entity.players[0].id,
+				points: average(entity, 'points'),
+				wins: average(entity, 'wins'),
+				draws: average(entity, 'draws'),
+				pointsLost: average(entity, 'pointsLost'),
+				matchPoints: average(entity, 'matchPoints'),
+				played: average(entity, 'played')
+			};
 const compareScores = (a: number[], b: number[]) => {
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
 	return 0;
 };
 function repeats(a: Player, b: Player, field: 'playedWith' | 'playedAgainst') {
+	const aId = String(a.id);
+	const bId = String(b.id);
 	return Math.max(
-		a[field]?.filter((id) => id === b.id).length || 0,
-		b[field]?.filter((id) => id === a.id).length || 0
+		a[field]?.filter((id) => String(id) === bId).length || 0,
+		b[field]?.filter((id) => String(id) === aId).length || 0
 	);
 }
 
 function buildEntities(
 	players: Player[],
-	excluded: Set<string | number>,
+	excluded: Set<string>,
 	partners: PreferredPartner[]
 ) {
 	const entities: Entity[] = [];
-	const processed = new Set<string | number>();
+	const processed = new Set<string>();
 	for (const player of players) {
-		if (processed.has(player.id) || excluded.has(player.id)) continue;
 		const id = String(player.id);
+		if (processed.has(id) || excluded.has(id)) continue;
 		const preference = partners.find(
 			(pair) => String(pair.player1Id) === id || String(pair.player2Id) === id
 		);
@@ -67,15 +96,17 @@ function buildEntities(
 		const partner =
 			partnerId == null
 				? undefined
-				: players.find(
-						(p) =>
-							String(p.id) === String(partnerId) &&
-							p.id !== player.id &&
-							!processed.has(p.id) &&
-							!excluded.has(p.id)
-					);
+				: players.find((p) => {
+						const pId = String(p.id);
+						return (
+							pId === String(partnerId) &&
+							pId !== id &&
+							!processed.has(pId) &&
+							!excluded.has(pId)
+						);
+					});
 		const entity = { players: partner ? [player, partner] : [player] };
-		entity.players.forEach((p) => processed.add(p.id));
+		entity.players.forEach((p) => processed.add(String(p.id)));
 		entities.push(entity);
 	}
 	return entities;
@@ -179,7 +210,12 @@ function selectEntities(entities: Entity[], courts: number) {
 	return selected;
 }
 
-function pairingScore(pairing: Pairing, entities: Entity[], maxRepeats: number) {
+function pairingScore(
+	pairing: Pairing,
+	entities: Entity[],
+	maxRepeats: number,
+	rankingCriteria = 'points'
+) {
 	let violations = 0,
 		immediatePartners = 0,
 		partnerRepeats = 0,
@@ -192,18 +228,25 @@ function pairingScore(pairing: Pairing, entities: Entity[], maxRepeats: number) 
 		const count = repeats(team[0], team[1], 'playedWith');
 		violations += Number(maxRepeats < 99 && count > maxRepeats);
 		partnerRepeats += count;
+		const t0Last = team[0].playedWith?.at(-1);
+		const t1Last = team[1].playedWith?.at(-1);
 		immediatePartners += Number(
-			team[0].playedWith?.at(-1) === team[1].id || team[1].playedWith?.at(-1) === team[0].id
+			(t0Last != null && String(t0Last) === String(team[1].id)) ||
+				(t1Last != null && String(t1Last) === String(team[0].id))
 		);
 	}
 	for (const a of pairing.team1)
 		for (const b of pairing.team2) {
 			opponentRepeats += repeats(a, b, 'playedAgainst');
+			const aId = String(a.id);
+			const bId = String(b.id);
 			immediateOpponents += Number(
-				a.playedAgainst?.slice(-2).includes(b.id) || b.playedAgainst?.slice(-2).includes(a.id)
+				a.playedAgainst?.slice(-2).some((id) => String(id) === bId) ||
+					b.playedAgainst?.slice(-2).some((id) => String(id) === aId)
 			);
 		}
-	const sum = (team: Player[]) => team.reduce((total, p) => total + (p.points || 0), 0);
+	const sum = (team: Player[]) =>
+		team.reduce((total, p) => total + rankingValue(p, rankingCriteria), 0);
 	return [
 		violations,
 		immediatePartners,
@@ -214,12 +257,19 @@ function pairingScore(pairing: Pairing, entities: Entity[], maxRepeats: number) 
 	];
 }
 
-function choosePairing(entities: Entity[], strategy: string, maxRepeats: number, strict: boolean) {
+function choosePairing(
+	entities: Entity[],
+	strategy: string,
+	maxRepeats: number,
+	strict: boolean,
+	rankingCriteria = 'points',
+	tiebreaker?: 'difference' | 'most_won' | 'shared'
+) {
 	const fixed = entities.filter((entity) => entity.players.length === 2);
 	const singles = entities
 		.filter((entity) => entity.players.length === 1)
 		.flatMap((entity) => entity.players)
-		.sort((a, b) => (b.points || 0) - (a.points || 0));
+		.sort((a, b) => compareStandings(a, b, rankingCriteria, tiebreaker));
 	const [a, b, c, d] = singles;
 	const pairings: Pairing[] = fixed.length
 		? [{ name: 'fixed', team1: fixed[0].players, team2: fixed[1]?.players || singles }]
@@ -230,7 +280,7 @@ function choosePairing(entities: Entity[], strategy: string, maxRepeats: number,
 			];
 	const scored = pairings.map((pairing) => ({
 		pairing,
-		score: pairingScore(pairing, entities, maxRepeats)
+		score: pairingScore(pairing, entities, maxRepeats, rankingCriteria)
 	}));
 	const preferred = scored.find(({ pairing }) => pairing.name === strategy);
 	if (preferred && (strict || (preferred.score[0] === 0 && preferred.score[1] === 0)))
@@ -243,32 +293,68 @@ function createMatches(
 	strategy: string,
 	maxRepeats: number,
 	strict: boolean,
-	courts: number
+	courts: number,
+	rankingCriteria = 'points',
+	tiebreaker?: 'difference' | 'most_won' | 'shared'
 ): Match[] {
-	const available = [...selected].sort((a, b) => average(b, 'points') - average(a, 'points'));
+	const available = [...selected].sort((a, b) =>
+		compareStandings(entityStanding(a), entityStanding(b), rankingCriteria, tiebreaker)
+	);
 	const matches: Match[] = [];
+	const entityMetric = (entity: Entity) =>
+		entity.players.reduce((sum, p) => sum + rankingValue(p, rankingCriteria), 0) /
+		entity.players.length;
 	const scores = available
 		.flatMap((e) => e.players)
-		.map((p) => p.points || 0)
+		.map((p) => rankingValue(p, rankingCriteria))
 		.sort((a, b) => b - a);
 	const gaps = scores
 		.slice(1)
 		.map((score, i) => scores[i] - score)
-		.filter((gap) => gap > 0)
 		.sort((a, b) => a - b);
 	// Permit a nearby rank boundary to move; never bridge a large skill gap just for variety.
 	const allowance = gaps.length ? gaps[Math.floor((gaps.length - 1) / 2)] : 0;
 	while (available.length) {
 		const anchor = available[0];
+		if (strategy !== 'optimal') {
+			// Form 4-player rank blocks by standings first; non-strict fallback stays within the block.
+			const block: Entity[] = [anchor];
+			let needed = 4 - anchor.players.length;
+			for (let i = 1; i < available.length && needed > 0; i++) {
+				const candidate = available[i];
+				if (candidate.players.length > needed) continue;
+				const rest = available.filter((e, idx) => idx !== 0 && idx !== i && !block.includes(e));
+				if (canFill(rest, needed - candidate.players.length)) {
+					block.push(candidate);
+					needed -= candidate.players.length;
+				}
+			}
+			if (needed !== 0) break;
+			const choice = choosePairing(
+				block,
+				strategy,
+				maxRepeats,
+				strict,
+				rankingCriteria,
+				tiebreaker
+			);
+			matches.push({
+				court: matches.length + 1,
+				team1: choice.pairing.team1,
+				team2: choice.pairing.team2
+			});
+			for (const entity of block) available.splice(available.indexOf(entity), 1);
+			continue;
+		}
 		// Keep the search bounded on large club lists. Tied ranks are shortlisted by
 		// prior contact rather than their original array position.
 		const candidates = available
 			.slice(1)
 			.sort(
 				(a, b) =>
-					Math.abs(average(anchor, 'points') - average(a, 'points')) -
-						Math.abs(average(anchor, 'points') - average(b, 'points')) ||
-					(strict && strategy !== 'optimal' ? 0 : contact(anchor, a) - contact(anchor, b))
+					Math.abs(entityMetric(anchor) - entityMetric(a)) -
+						Math.abs(entityMetric(anchor) - entityMetric(b)) ||
+					contact(anchor, a) - contact(anchor, b)
 			);
 		const pool = [anchor, ...candidates.slice(0, 11)];
 		// A distant single may be required to complete a match with an anchored single.
@@ -281,13 +367,18 @@ function createMatches(
 		const minSpread = Math.min(...groups.map((group) => group.spread));
 		let best: { pairing: Pairing; score: number[]; entities: Entity[] } | undefined;
 		for (const group of groups) {
-			if (group.spread > minSpread + (strict && strategy !== 'optimal' ? 0 : allowance)) continue;
-			const choice = choosePairing(group.entities, strategy, maxRepeats, strict);
+			if (group.spread > minSpread + allowance + 1e-9) continue;
+			const choice = choosePairing(
+				group.entities,
+				strategy,
+				maxRepeats,
+				strict,
+				rankingCriteria,
+				tiebreaker
+			);
 			const score = [...choice.score, group.spread];
 			if (!best || compareScores(score, best.score) < 0)
 				best = { ...choice, score, entities: group.entities };
-			// Explicit strict patterns use standings order rather than history to form groups.
-			if (strict && strategy !== 'optimal') break;
 		}
 		if (!best) break;
 		matches.push({
@@ -299,8 +390,8 @@ function createMatches(
 
 		function collect(group: Entity[], start: number, needed: number) {
 			if (needed === 0) {
-				const points = group.flatMap((e) => e.players).map((p) => p.points || 0);
-				groups.push({ entities: group, spread: Math.max(...points) - Math.min(...points) });
+				const values = group.flatMap((e) => e.players).map((p) => rankingValue(p, rankingCriteria));
+				groups.push({ entities: group, spread: Math.max(...values) - Math.min(...values) });
 				return;
 			}
 			for (let i = start; i < pool.length; i++)
@@ -335,8 +426,8 @@ export function generateMexicanoFirstRound(
 	const entities = buildEntities(players, new Set(), preferredPartners);
 	shuffleArray(entities);
 	const matches = createMatches(selectEntities(entities, courts), 'optimal', 99, false, courts);
-	const active = new Set(matches.flatMap((m) => [...m.team1, ...m.team2].map((p) => p.id)));
-	return [{ number: 1, matches, byes: players.filter((p) => !active.has(p.id)) }];
+	const active = new Set(matches.flatMap((m) => [...m.team1, ...m.team2].map((p) => String(p.id))));
+	return [{ number: 1, matches, byes: players.filter((p) => !active.has(String(p.id))) }];
 }
 
 export interface MexicanoNextRoundConfig {
@@ -348,6 +439,8 @@ export interface MexicanoNextRoundConfig {
 	maxRepeats?: number;
 	strictStrategy?: boolean;
 	scheduleLength?: number;
+	rankingCriteria?: string;
+	tiebreaker?: 'difference' | 'most_won' | 'shared';
 }
 export function generateMexicanoNextRound(config: MexicanoNextRoundConfig): Round {
 	const {
@@ -358,20 +451,28 @@ export function generateMexicanoNextRound(config: MexicanoNextRoundConfig): Roun
 		pairingStrategy = 'optimal',
 		maxRepeats = 99,
 		strictStrategy = false,
-		scheduleLength = 0
+		scheduleLength = 0,
+		rankingCriteria = 'points',
+		tiebreaker
 	} = config;
-	const entities = buildEntities(leaderboard, new Set(manualByes), preferredPartners);
+	const entities = buildEntities(
+		leaderboard,
+		new Set(manualByes.map(String)),
+		preferredPartners
+	);
 	const matches = createMatches(
 		selectEntities(entities, courts),
 		pairingStrategy,
 		maxRepeats,
 		strictStrategy,
-		courts
+		courts,
+		rankingCriteria,
+		tiebreaker
 	);
-	const active = new Set(matches.flatMap((m) => [...m.team1, ...m.team2].map((p) => p.id)));
+	const active = new Set(matches.flatMap((m) => [...m.team1, ...m.team2].map((p) => String(p.id))));
 	return {
 		number: scheduleLength + 1,
 		matches,
-		byes: leaderboard.filter((p) => !active.has(p.id))
+		byes: leaderboard.filter((p) => !active.has(String(p.id)))
 	};
 }

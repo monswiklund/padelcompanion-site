@@ -18,16 +18,31 @@ const TOURNAMENT_ROUTES = new Set([
 ]);
 
 export function getTournamentRoute(state: RoutedTournamentState): string {
+	if (state.format === 'winners-court') {
+		return '/tournament/winners-court/';
+	}
+
+	if (state.format === 'bracket') {
+		return '/tournament/bracket/';
+	}
+
+	if (state.format === 'division') {
+		return '/tournament/division/';
+	}
+
+	if (
+		state.format &&
+		['americano', 'mexicano', 'team', 'teamMexicano'].includes(state.format)
+	) {
+		return '/tournament/generator/';
+	}
+
 	if (state.winnersCourt) {
 		return '/tournament/winners-court/';
 	}
 
 	if (state.bracket) {
 		return '/tournament/bracket/';
-	}
-
-	if (state.format === 'division') {
-		return '/tournament/division/';
 	}
 
 	return '/tournament/generator/';
@@ -50,7 +65,7 @@ export function rememberTournamentRoute(pathname: string): void {
 		return;
 	}
 
-	window.localStorage.setItem(LAST_TOURNAMENT_ROUTE_KEY, pathname);
+	StorageService.setString(LAST_TOURNAMENT_ROUTE_KEY, pathname);
 }
 
 export function getLastTournamentRoute(): string {
@@ -58,7 +73,7 @@ export function getLastTournamentRoute(): string {
 		return '/tournament/generator/';
 	}
 
-	const storedRoute = window.localStorage.getItem(LAST_TOURNAMENT_ROUTE_KEY);
+	const storedRoute = StorageService.getString(LAST_TOURNAMENT_ROUTE_KEY);
 	return storedRoute && isRememberedTournamentRoute(storedRoute)
 		? storedRoute
 		: '/tournament/generator/';
@@ -87,9 +102,7 @@ export function activeTournamentName(name: string | undefined, format: SavedTour
 }
 
 export function getResumableTournament() {
-	const preferred = (
-		typeof window !== 'undefined' ? window.localStorage.getItem(LAST_TOURNAMENT_ROUTE_KEY) : null
-	)?.replace(/\/$/, '');
+	const preferred = StorageService.getString(LAST_TOURNAMENT_ROUTE_KEY)?.replace(/\/$/, '');
 	const sessions = ['generator', 'division', 'bracket', 'winners-court'].flatMap((section) => {
 		const state = StorageService.getItem<Partial<SavedTournament>>(
 			getTournamentStorageKey(section)

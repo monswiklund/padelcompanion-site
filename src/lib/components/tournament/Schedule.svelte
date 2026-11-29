@@ -2,6 +2,7 @@
 	import Icons from '$lib/components/Icons.svelte';
 	import FullScheduleModal from './FullScheduleModal.svelte';
 	import { tournament } from '$lib/stores/tournament.svelte';
+	import { showConfirmModal } from '$lib/tournament/core/modals';
 	import { showToast, cn } from '$lib/shared/utils';
 	import { showRoundReady } from '$lib/tournament/ui/setup/scheduleGeneration';
 	import { launchConfetti } from '$lib/tournament/confetti';
@@ -21,19 +22,26 @@
 	import { tick, type Snippet } from 'svelte';
 
 	import PadelCourt from './PadelCourt.svelte';
-	let { courtView = false, matchControls }: { courtView?: boolean; matchControls: Snippet } =
+	const { courtView = false, matchControls }: { courtView?: boolean; matchControls: Snippet } =
 		$props();
 	const teams = [1, 2] as const;
 	const ts = $derived(tournament.state);
 	const schedule = $derived(ts.schedule);
 	const format = $derived(ts.format);
-	const scoreLimit = $derived(ts.scoringMode === 'time' ? undefined : ts.pointsPerMatch);
+	const scoreLimit = $derived(ts.scoringMode === 'time' ? 999 : ts.pointsPerMatch);
+	const quickPickMax = $derived(
+		ts.scoringMode === 'time'
+			? Math.min(40, Math.max(24, ts.pointsPerMatch * 2))
+			: ts.pointsPerMatch
+	);
 	const showRestingPlayers = $derived(format !== 'division');
 	const allRounds = $derived(ts.allRounds);
 	const roundStartedAt = $derived(ts.roundStartedAt);
 
 	let isFullScheduleOpen = $state(false);
 	let selectedRoundIdx = $state(0);
+	let lastScheduleLength = 0;
+	let editingMatchKey = $state<string | null>(null);
 	let restError = $state('');
 	let advancing = $state(false);
 	let roundHeading = $state<HTMLHeadingElement>();
@@ -42,12 +50,22 @@
 	let ties = $state<ReturnType<typeof qualificationTies>>([]);
 	let qualifierChoices = $state<(string | number)[]>([]);
 	const fixedSchedule = $derived(format === 'americano' || format === 'team');
+	const supportsInPlaceEdit = $derived(fixedSchedule || format === 'division');
 
-	// Sync selected round when a new round is generated or active round updates
+	// Sync selected round only when rounds are added/removed or selection goes out of bounds.
 	$effect(() => {
-		if (schedule.length > 0) {
-			selectedRoundIdx = schedule.length - 1;
+		const len = schedule.length;
+		if (len === 0) {
+			lastScheduleLength = 0;
+			selectedRoundIdx = 0;
+			editingMatchKey = null;
+			return;
 		}
+		if (len !== lastScheduleLength || selectedRoundIdx >= len) {
+			selectedRoundIdx = len - 1;
+			editingMatchKey = null;
+		}
+		lastScheduleLength = len;
 	});
 
 	function getCourtName(courtNum: number, division?: string | null) {
@@ -60,35 +78,63 @@
 			: null
 	);
 
-	function handleScoreChange(rIdx: number, mIdx: number, team: 1 | 2, val: number | null) {
+	function handleScoreChange(
+		rIdx: number,
+		mIdx: number,
+		team: 1 | 2,
+		val: number | null,
+		autoFill = false
+	) {
 		ties = [];
 		qualifierChoices = [];
-		const newSchedule = [...schedule];
-		const match = { ...newSchedule[rIdx].matches[mIdx] };
+		const targetRound = schedule[rIdx];
+		if (!targetRound?.matches[mIdx]) return;
+		const match = { ...targetRound.matches[mIdx] };
 
 		if (val == null) {
-			if (team === 1) match.score1 = undefined;
-			else match.score2 = undefined;
-			newSchedule[rIdx].matches[mIdx] = match;
-			tournament.updateField('schedule', newSchedule);
-			return;
-		}
+			if (ts.scoringMode === 'total') {
+				match.score1 = undefined;
+				match.score2 = undefined;
+			} else if (team === 1) {
+				match.score1 = undefined;
+			} else {
+				match.score2 = undefined;
+			}
+		} else {
+			if (team === 1) match.score1 = val;
+			else match.score2 = val;
 
-		if (team === 1) match.score1 = val;
-		else match.score2 = val;
-
-		if (ts.scoringMode === 'total') {
-			if (team === 1) match.score2 = ts.pointsPerMatch - val;
-			else match.score1 = ts.pointsPerMatch - val;
-		} else if (ts.scoringMode === 'race') {
-			if (val < ts.pointsPerMatch) {
-				if (team === 1) match.score2 = ts.pointsPerMatch;
-				else match.score1 = ts.pointsPerMatch;
+			if (ts.scoringMode === 'total') {
+				if (team === 1) match.score2 = ts.pointsPerMatch - val;
+				else match.score1 = ts.pointsPerMatch - val;
+			} else if (ts.scoringMode === 'race') {
+				if (val === ts.pointsPerMatch) {
+					if (team === 1 && match.score2 === ts.pointsPerMatch) match.score2 = undefined;
+					if (team === 2 && match.score1 === ts.pointsPerMatch) match.score1 = undefined;
+				} else if (autoFill) {
+					if (team === 1 && match.score2 == null) match.score2 = ts.pointsPerMatch;
+					if (team === 2 && match.score1 == null) match.score1 = ts.pointsPerMatch;
+				}
 			}
 		}
 
-		newSchedule[rIdx].matches[mIdx] = match;
-		tournament.updateField('schedule', newSchedule);
+		if (targetRound.completed && supportsInPlaceEdit) {
+			tournament.editMatchScoreInPlace(rIdx, mIdx, match);
+		} else {
+			tournament.updateMatchScore(rIdx, mIdx, match);
+		}
+	}
+
+	function handleRaceBlur(rIdx: number, mIdx: number, team: 1 | 2, rawValue: string) {
+		if (ts.scoringMode !== 'race') return;
+		const score = parseScoreInput(rawValue, scoreLimit);
+		if (score == null || score >= ts.pointsPerMatch) return;
+		const match = schedule[rIdx]?.matches[mIdx];
+		if (!match) return;
+		const otherScore = team === 1 ? match.score2 : match.score1;
+		if (otherScore == null) {
+			handleScoreChange(rIdx, mIdx, team, score, true);
+		}
 	}
 
 	async function handleCompleteRound(rIdx: number) {
@@ -170,8 +216,57 @@
 	function handleEditRound(rIdx: number, mIdx: number) {
 		ties = [];
 		qualifierChoices = [];
+		const key = `round-${rIdx}-match-${mIdx}`;
+
+		if (supportsInPlaceEdit) {
+			tournament.editRound(rIdx, mIdx, { keepLaterRounds: true });
+			editingMatchKey = key;
+			showToast(`Editing Round ${rIdx + 1}, Match ${mIdx + 1}`, 'info');
+			return;
+		}
+
+		const laterRoundsCount = Math.max(0, schedule.length - 1 - rIdx);
+		if (laterRoundsCount > 0) {
+			showConfirmModal(
+				'Edit past round?',
+				`Re-opening Round ${rIdx + 1} will clear ${laterRoundsCount} later ${laterRoundsCount === 1 ? 'round' : 'rounds'} and recalculate standings from Round ${rIdx + 1}.`,
+				'Re-open round',
+				() => {
+					tournament.editRound(rIdx, mIdx);
+					showToast(`Round ${rIdx + 1} re-opened. Match ${mIdx + 1} is ready to edit`, 'info');
+				},
+				true
+			);
+			return;
+		}
+
 		tournament.editRound(rIdx, mIdx);
 		showToast(`Round ${rIdx + 1} re-opened. Match ${mIdx + 1} is ready to edit`, 'info');
+	}
+
+	function finishInPlaceEdit(rIdx: number, mIdx: number) {
+		const round = schedule[rIdx];
+		const match = round?.matches[mIdx];
+		if (!round || !match) {
+			editingMatchKey = null;
+			return;
+		}
+		const issue = validateMatchScore(match, {
+			scoringMode: ts.scoringMode,
+			pointsPerMatch: ts.pointsPerMatch,
+			requireWinner: round.name === 'Semifinal' || round.name === 'Final'
+		});
+		if (issue) {
+			invalidMatch = `score-${rIdx}-${mIdx}`;
+			showToast(
+				issue === 'missing score' ? 'Enter both teams’ scores before saving.' : issue,
+				'error'
+			);
+			return;
+		}
+		invalidMatch = '';
+		editingMatchKey = null;
+		showToast(`Round ${rIdx + 1} score updated`, 'success');
 	}
 
 	function handleToggleBye(playerId: string) {
@@ -214,7 +309,10 @@
 	}
 
 	function handlePrintSchedule() {
-		printTournamentSchedule(ts as any);
+		const opened = printTournamentSchedule(ts as any) as unknown;
+		if (opened === false) {
+			showToast('Allow pop-ups in your browser to print the schedule.', 'error');
+		}
 	}
 </script>
 
@@ -223,14 +321,19 @@
 	<div
 		class="mb-4 flex scrollbar-none items-center gap-2 overflow-x-auto border-b border-border pb-4"
 	>
-		{#each schedule as round, idx}
+		{#each schedule as round, idx (round.number ?? idx)}
 			{@const isActiveRound = idx === schedule.length - 1}
 			{@const isSelected = idx === selectedRoundIdx}
 			<button
 				type="button"
-				onclick={() => (selectedRoundIdx = idx)}
+				aria-pressed={isSelected}
+				aria-current={isActiveRound ? 'step' : undefined}
+				onclick={() => {
+					selectedRoundIdx = idx;
+					editingMatchKey = null;
+				}}
 				class={cn(
-					'flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold tracking-normal  transition-all duration-200',
+					'flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold tracking-normal transition-all duration-200',
 					isSelected
 						? 'bg-mint text-foreground shadow-sm shadow-foreground/5'
 						: 'border border-border bg-foreground/[0.02] text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
@@ -340,7 +443,7 @@
 						Resting Players:
 					</span>
 					<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-						{#each round.byes as p, bIdx}
+						{#each round.byes as p, bIdx (p.id)}
 							{#if bIdx > 0}
 								<span class="text-muted-foreground select-none">•</span>
 							{/if}
@@ -373,17 +476,15 @@
 				</div>
 			{/if}
 			<!-- Active Matches Display (Television Scoreboard Grid) -->
-			<div
-				class="match-grid grid items-start gap-4"
-				style="--match-columns: {ts.gridColumns > 0
-					? `repeat(${ts.gridColumns}, minmax(0, 1fr))`
-					: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))'}; font-size: {ts.textSize}%;"
-			>
-				{#each round.matches as match, mIdx}
-					{@const isSelectedMatch = ts.ui.selectedMatchId === `round-${idx}-match-${mIdx}`}
+			<div class="match-grid grid items-start gap-4">
+				{#each round.matches as match, mIdx (`${idx}-${match.court}-${mIdx}`)}
+					{@const matchKey = `round-${idx}-match-${mIdx}`}
+					{@const isSelectedMatch = ts.ui.selectedMatchId === matchKey}
 					{@const matchDivision =
 						format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
-					{@const editable = !round.completed && !ts.completedAt}
+					{@const isInPlaceEditing =
+						Boolean(round.completed) && supportsInPlaceEdit && editingMatchKey === matchKey}
+					{@const editable = (!round.completed || isInPlaceEditing) && !ts.completedAt}
 					{@const issue = validateMatchScore(match, scoring)}
 					{@const errorId =
 						invalidMatch === `score-${idx}-${mIdx}` && issue ? `error-${idx}-${mIdx}` : undefined}
@@ -429,8 +530,12 @@
 											showToast('Scores must be whole numbers', 'error');
 											return;
 										}
-										handleScoreChange(idx, mIdx, team, score);
+										if (score !== null && el.value.trim() !== String(score)) {
+											el.value = String(score);
+										}
+										handleScoreChange(idx, mIdx, team, score, false);
 									}}
+									onblur={(e) => handleRaceBlur(idx, mIdx, team, e.currentTarget.value)}
 								/>
 							{:else}
 								<strong class="final-score">{value ?? '–'}</strong>
@@ -439,7 +544,7 @@
 						{#if courtView}
 							<PadelCourt team1={match.team1} team2={match.team2} control={scoreField} />
 						{:else}
-							{#each teams as team}
+							{#each teams as team (team)}
 								<div class="team-line">
 									<span class="team-names"
 										>{(team === 1 ? match.team1 : match.team2).map((p) => p.name).join(' · ')}</span
@@ -455,10 +560,10 @@
 						{#if errorId}<p id={errorId} class="py-2 text-sm text-destructive">
 								{issue === 'missing score' ? 'Enter both teams’ scores.' : issue}
 							</p>{/if}
-						{#if editable && format !== 'division'}
+						{#if editable}
 							<details class="score-choices">
 								<summary>Pick a score</summary>
-								{#each teams as team}
+								{#each teams as team (team)}
 									<fieldset>
 										<legend
 											>{(team === 1 ? match.team1 : match.team2)
@@ -466,12 +571,12 @@
 												.join(' · ')}</legend
 										>
 										<div class="choice-grid">
-											{#each Array.from({ length: (scoreLimit ?? 24) + 1 }, (_, i) => i) as points}
+											{#each Array.from({ length: quickPickMax + 1 }, (_, i) => i) as points (points)}
 												<button
 													type="button"
 													class="control-secondary"
 													onclick={(e) => {
-														handleScoreChange(idx, mIdx, team, points);
+														handleScoreChange(idx, mIdx, team, points, true);
 														const details = e.currentTarget.closest('details');
 														if (details) {
 															details.open = false;
@@ -484,10 +589,17 @@
 									</fieldset>
 								{/each}
 							</details>
-						{:else if !editable && !ts.completedAt}
+							{#if isInPlaceEditing}
+								<button
+									type="button"
+									class="control-button control-secondary mt-2 min-h-11"
+									onclick={() => finishInPlaceEdit(idx, mIdx)}>Done editing</button
+								>
+							{/if}
+						{:else if !ts.completedAt}
 							<button
 								type="button"
-								class="control-button control-ghost"
+								class="control-button control-ghost min-h-11"
 								onclick={() => handleEditRound(idx, mIdx)}>Edit Result</button
 							>
 						{/if}
@@ -519,11 +631,11 @@
 							</div>
 
 							<div class="flex flex-wrap gap-2">
-								{#each ts.leaderboard as p}
+								{#each ts.leaderboard as p (p.id)}
 									<button
 										type="button"
 										class={cn(
-											'min-h-[48px] min-w-0 cursor-pointer rounded-md border px-4 py-2.5 text-xs font-semibold tracking-normal  transition-all',
+											'min-h-[48px] min-w-0 cursor-pointer rounded-md border px-4 py-2.5 text-xs font-semibold tracking-normal transition-all',
 											ts.manualByes.includes(p.id)
 												? 'border-foreground bg-mint text-foreground shadow-sm'
 												: 'border-border bg-foreground/[0.02] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground'
@@ -535,13 +647,15 @@
 										<span
 											class={cn(
 												'ml-1.5 text-xs font-normal',
-												ts.manualByes.includes(p.id) ? 'text-background/55' : 'opacity-45'
+												ts.manualByes.includes(p.id)
+													? 'text-foreground/80'
+													: 'text-muted-foreground'
 											)}>({p.byeCount || 0})</span
 										>
 									</button>
 								{/each}
 							</div>
-							{#if restError}<p role="alert">{restError}</p>{/if}
+							{#if restError}<p role="alert" class="text-sm font-semibold text-destructive">{restError}</p>{/if}
 						</div>
 					{/if}
 
@@ -552,12 +666,12 @@
 							style="order:-2"
 						>
 							<h3 class="font-semibold">Semifinal qualification</h3>
-							{#each ties as tie}
+							{#each ties as tie (tie.division)}
 								<fieldset>
 									<legend
 										>Division {tie.division} · Choose {tie.places} of the {tie.teams.length} tied teams</legend
 									>
-									{#each tie.teams as team}
+									{#each tie.teams as team (team.id)}
 										<label class="flex min-h-11 items-center gap-3 break-words">
 											<input type="checkbox" value={team.id} bind:group={qualifierChoices} />
 											{team.name}
@@ -591,9 +705,7 @@
 						{:else if ties.length}
 							Confirm qualifiers and start semifinals
 						{:else if round.name === 'Final'}
-							FINISH TOURNAMENT
-						{:else if nextRoundPreview?.name === 'Semifinal'}
-							GENERATING SEMIS
+							Finish final round
 						{:else if round.name === 'Semifinal'}
 							Finish semifinal round
 						{:else}
@@ -674,6 +786,7 @@
 		padding: 0.2rem 0.45rem;
 	}
 	.team-line {
+		flex-wrap: wrap;
 		padding: 0.5rem 0;
 		border-bottom: 1px solid var(--border);
 	}
@@ -686,6 +799,8 @@
 		font-weight: 650;
 	}
 	.score-entry {
+		margin-inline-start: auto;
+		max-width: 100%;
 		display: grid;
 		flex: none;
 		gap: 0.2rem;
@@ -693,28 +808,30 @@
 		color: var(--secondary-foreground);
 	}
 	.score-entry input {
-		width: 5rem;
-		height: 3rem;
-		border: 2px solid #526985;
-		background: #fffefa;
-		color: #142441;
-		caret-color: #142441;
+		width: max(5rem, 2.2em);
+		max-width: 100%;
+		height: max(3rem, 1.3em);
+		border: 2px solid var(--muted-foreground);
+		background: var(--input);
+		color: var(--foreground);
+		caret-color: var(--foreground);
 		text-align: center;
-		font: 700 1.875rem/1 var(--font-display);
+		font: 700 calc(1.875rem * var(--match-scale))/1 var(--font-display);
 	}
 	.score-entry input::placeholder {
-		color: #495c73;
+		color: var(--muted-foreground);
 		font: 500 1rem/1 var(--font-sans);
 	}
 	.score-entry input:focus {
-		border-color: #153d9c;
+		border-color: var(--primary);
 		outline: 3px solid var(--ring);
 		outline-offset: 2px;
 	}
 
 	.final-score {
 		flex: none;
-		width: 3.4rem;
+		min-width: 3.4rem;
+		margin-inline-start: auto;
 		text-align: center;
 		font-size: 2em;
 	}
@@ -772,11 +889,7 @@
 
 	.match-grid {
 		grid-template-columns: 1fr;
-	}
-	@media (min-width: 640px) {
-		.match-grid {
-			grid-template-columns: var(--match-columns);
-		}
+		font-size: calc(1rem * var(--match-scale));
 	}
 
 	/* Hide scrollbar for Chrome, Safari and Opera */

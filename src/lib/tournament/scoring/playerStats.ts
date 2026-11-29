@@ -19,6 +19,7 @@ export interface LeaderboardPlayer {
 	byeCount?: number;
 	previousRank?: number;
 	division?: string;
+	divisionId?: string;
 }
 
 /**
@@ -36,8 +37,16 @@ export function calculateUpdatedLeaderboard(
 	}));
 
 	matches.forEach((match) => {
-		const s1 = match.score1 || 0;
-		const s2 = match.score2 || 0;
+		if (
+			match.score1 == null ||
+			match.score2 == null ||
+			!Number.isFinite(match.score1) ||
+			!Number.isFinite(match.score2)
+		) {
+			return;
+		}
+		const s1 = match.score1;
+		const s2 = match.score2;
 		const t1Won = s1 > s2;
 		const t2Won = s2 > s1;
 		const isDraw = s1 === s2;
@@ -127,15 +136,60 @@ export function compareDivisionScores(
 	return difference || (b.wins ?? 0) - (a.wins ?? 0);
 }
 
-export function rankDivisionTeams<T extends DivisionScore & { division?: string }>(
+type DivisionInfo = { id: string; name: string; order?: number };
+
+function findDivisionConfig(
+	team: { division?: string; divisionId?: string },
+	divisions?: DivisionInfo[]
+): DivisionInfo | undefined {
+	if (!divisions?.length) return undefined;
+	return (
+		divisions.find((d) => d.id === team.divisionId) ??
+		divisions.find((d) => d.name === team.division) ??
+		divisions.find((d) => d.id === team.division)
+	);
+}
+
+function resolveDivisionKey(
+	team: { division?: string; divisionId?: string },
+	divisions?: DivisionInfo[]
+): string {
+	return (
+		findDivisionConfig(team, divisions)?.id ||
+		team.divisionId ||
+		team.division ||
+		divisions?.[0]?.id ||
+		'A'
+	);
+}
+
+function compareDivisionOrder(
+	a: { division?: string; divisionId?: string },
+	b: { division?: string; divisionId?: string },
+	divisions?: DivisionInfo[]
+): number {
+	if (divisions?.length) {
+		const divA = findDivisionConfig(a, divisions);
+		const divB = findDivisionConfig(b, divisions);
+		const orderA = divA ? (divA.order ?? divisions.indexOf(divA)) : Number.MAX_SAFE_INTEGER;
+		const orderB = divB ? (divB.order ?? divisions.indexOf(divB)) : Number.MAX_SAFE_INTEGER;
+		if (orderA !== orderB) return orderA - orderB;
+	}
+	return resolveDivisionKey(a, divisions).localeCompare(resolveDivisionKey(b, divisions));
+}
+
+export function rankDivisionTeams<
+	T extends DivisionScore & { division?: string; divisionId?: string }
+>(
 	teams: T[],
-	tiebreaker?: 'difference' | 'most_won' | 'shared'
+	tiebreaker?: 'difference' | 'most_won' | 'shared',
+	divisions?: DivisionInfo[]
 ) {
 	const previous = new Map<string, { team: T; position: number; rank: number }>();
 	return [...teams]
 		.sort((a, b) => compareDivisionScores(a, b, tiebreaker))
 		.map((team) => {
-			const division = team.division || 'A';
+			const division = resolveDivisionKey(team, divisions);
 			const last = previous.get(division);
 			const position = (last?.position ?? 0) + 1;
 			const rank =
@@ -148,14 +202,16 @@ export function rankDivisionTeams<T extends DivisionScore & { division?: string 
 /**
  * Sorts leaderboard based on points, wins, and other criteria.
  */
-type Standing = DivisionScore & {
+export type Standing = DivisionScore & {
 	id: string | number;
 	played?: number;
 	draws?: number;
 	division?: string;
+	divisionId?: string;
 };
 export const rankingLabels = {
 	points: 'Points',
+	avgPoints: 'Avg pts',
 	wins: 'Wins',
 	winRatio: 'Win%',
 	pointRatio: 'Pts%',
@@ -165,12 +221,57 @@ export const rankingLabels = {
 export function rankingValue(player: Standing, criteria: string = 'points'): number {
 	const points = player.points ?? 0;
 	const wins = player.wins ?? 0;
+	const played = player.played ?? 0;
 	if (criteria === 'matchPoints') return player.matchPoints ?? 0;
+	if (criteria === 'avgPoints') return played ? points / played : 0;
 	if (criteria === 'wins') return wins;
-	if (criteria === 'winRatio') return player.played ? wins / player.played : 0;
+	if (criteria === 'winRatio') return played ? wins / played : 0;
 	const total = points + (player.pointsLost ?? 0);
 	if (criteria === 'pointRatio') return total ? points / total : 0;
 	return points;
+}
+
+/** Exact rational comparison of b's ratio minus a's ratio (transitive, zero epsilon). */
+function compareRatio(numA: number, denA: number, numB: number, denB: number): number {
+	if (denA <= 0 && denB <= 0) return 0;
+	if (denA <= 0) return numB > 0 ? 1 : numB < 0 ? -1 : 0;
+	if (denB <= 0) return numA > 0 ? -1 : numA < 0 ? 1 : 0;
+	return numB * denA - numA * denB;
+}
+
+function comparePrimaryCriterion(a: Standing, b: Standing, criteria: string): number {
+	if (criteria === 'winRatio') {
+		return compareRatio(a.wins ?? 0, a.played ?? 0, b.wins ?? 0, b.played ?? 0);
+	}
+	if (criteria === 'pointRatio') {
+		const totalA = (a.points ?? 0) + (a.pointsLost ?? 0);
+		const totalB = (b.points ?? 0) + (b.pointsLost ?? 0);
+		return compareRatio(a.points ?? 0, totalA, b.points ?? 0, totalB);
+	}
+	if (criteria === 'avgPoints') {
+		return compareRatio(a.points ?? 0, a.played ?? 0, b.points ?? 0, b.played ?? 0);
+	}
+	if (criteria === 'wins') {
+		return (b.wins ?? 0) - (a.wins ?? 0);
+	}
+	return (b.points ?? 0) - (a.points ?? 0);
+}
+
+export function compareStandings(
+	a: Standing,
+	b: Standing,
+	criteria = 'points',
+	tiebreaker?: 'difference' | 'most_won' | 'shared'
+): number {
+	if (criteria === 'matchPoints') return compareDivisionScores(a, b, tiebreaker);
+	return (
+		Number(hasMatchResult(b)) - Number(hasMatchResult(a)) ||
+		comparePrimaryCriterion(a, b, criteria) ||
+		(b.points ?? 0) - (a.points ?? 0) ||
+		(b.wins ?? 0) - (a.wins ?? 0) ||
+		(b.draws ?? 0) - (a.draws ?? 0) ||
+		(a.pointsLost ?? 0) - (b.pointsLost ?? 0)
+	);
 }
 
 export function sortLeaderboard<T extends Standing>(
@@ -178,19 +279,7 @@ export function sortLeaderboard<T extends Standing>(
 	criteria = 'points',
 	tiebreaker?: 'difference' | 'most_won' | 'shared'
 ): T[] {
-	return [...leaderboard].sort((a, b) => {
-		if (criteria === 'matchPoints') return compareDivisionScores(a, b, tiebreaker);
-		const difference = rankingValue(b, criteria) - rankingValue(a, criteria);
-		if (criteria === 'winRatio' || criteria === 'pointRatio') {
-			return Math.abs(difference) > 0.001 ? difference : (b.points ?? 0) - (a.points ?? 0);
-		}
-		return (
-			difference ||
-			(b.points ?? 0) - (a.points ?? 0) ||
-			(b.wins ?? 0) - (a.wins ?? 0) ||
-			(a.pointsLost ?? 0) - (b.pointsLost ?? 0)
-		);
-	});
+	return [...leaderboard].sort((a, b) => compareStandings(a, b, criteria, tiebreaker));
 }
 
 export function hasMatchResult(player: Standing) {
@@ -203,20 +292,14 @@ export function usesIndividualStandings(format: string | undefined) {
 	return format === 'americano' || format === 'mexicano';
 }
 
-function rankIndividualPlayers<T extends Standing>(players: T[], criteria = 'points') {
-	function compare(a: T, b: T) {
-		return (
-			Number(hasMatchResult(b)) - Number(hasMatchResult(a)) ||
-			rankingValue(b, criteria) - rankingValue(a, criteria) ||
-			(b.points ?? 0) - (a.points ?? 0) ||
-			(b.wins ?? 0) - (a.wins ?? 0) ||
-			(b.draws ?? 0) - (a.draws ?? 0) ||
-			(a.pointsLost ?? 0) - (b.pointsLost ?? 0)
-		);
-	}
+function rankByStandings<T extends Standing>(
+	players: T[],
+	criteria = 'points',
+	tiebreaker?: 'difference' | 'most_won' | 'shared'
+) {
 	let rank = 0;
-	return [...players].sort(compare).map((player, i, sorted) => {
-		if (i === 0 || compare(sorted[i - 1], player) !== 0) rank = i + 1;
+	return sortLeaderboard(players, criteria, tiebreaker).map((player, i, sorted) => {
+		if (i === 0 || compareStandings(sorted[i - 1], player, criteria, tiebreaker) !== 0) rank = i + 1;
 		return { ...player, currentRank: rank };
 	});
 }
@@ -227,19 +310,16 @@ export function rankedStandings<T extends Standing>(state: {
 	rankingCriteria?: string;
 	hideLeaderboard?: boolean;
 	tiebreaker?: 'difference' | 'most_won' | 'shared';
+	divisions?: DivisionInfo[];
 }) {
 	const rows =
 		state.format === 'division'
-			? rankDivisionTeams(state.leaderboard, state.tiebreaker)
-			: usesIndividualStandings(state.format)
-				? rankIndividualPlayers(state.leaderboard, state.rankingCriteria)
-				: sortLeaderboard(state.leaderboard, state.rankingCriteria).map((player, i) => ({
-						...player,
-						currentRank: i + 1
-					}));
+			? rankDivisionTeams(state.leaderboard, state.tiebreaker, state.divisions)
+			: rankByStandings(state.leaderboard, state.rankingCriteria, state.tiebreaker);
 	if (state.hideLeaderboard) rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
-	if (state.format === 'division')
-		rows.sort((a, b) => (a.division || 'A').localeCompare(b.division || 'A'));
+	if (state.format === 'division') {
+		rows.sort((a, b) => compareDivisionOrder(a, b, state.divisions));
+	}
 	return rows;
 }
 
@@ -247,5 +327,6 @@ export function standingMetric(player: Standing, criteria: string) {
 	const value = rankingValue(player, criteria);
 	if (criteria === 'winRatio' || criteria === 'pointRatio')
 		return `${Math.round(value * 100)}% ${criteria === 'winRatio' ? 'wins' : 'points'}`;
+	if (criteria === 'avgPoints') return `${value.toFixed(1)} avg pts`;
 	return `${value} ${criteria === 'wins' ? 'wins' : criteria === 'matchPoints' ? 'MP' : 'pts'}`;
 }

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
-	import TournamentIdentity from '$lib/components/tournament/TournamentIdentity.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
+	import HelpButton from '$lib/components/tournament/HelpButton.svelte';
+	import { HELP_WINNERS_INTRO } from '$lib/tournament/content/help';
 	import { setupStartError } from '$lib/tournament/booking';
 	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
 	import TournamentActiveView from '$lib/components/tournament/TournamentActiveView.svelte';
@@ -23,6 +24,10 @@
 	const tsState = $derived(tournament.state);
 	const isLocked = $derived(tsState.isLocked);
 	const playerCount = $derived(tsState.players.length);
+	const maxCourts = $derived(Math.max(1, Math.floor(playerCount / 4)));
+	const activeCourts = $derived(
+		playerCount >= 4 ? Math.min(Math.max(1, tsState.courts || 1), maxCourts) : Math.max(1, tsState.courts || 1)
+	);
 	const setupError = $derived(setupStartError(tsState));
 	const isReadyToGenerate = $derived(!setupError);
 
@@ -35,6 +40,12 @@
 			activeStep = 3;
 		} else if (activeStep === 3) {
 			activeStep = 1;
+		}
+	});
+
+	$effect(() => {
+		if (playerCount >= 4 && tsState.courts > maxCourts) {
+			tournament.updateField('courts', maxCourts);
 		}
 	});
 
@@ -71,6 +82,17 @@
 		}
 	}
 
+	function commitPlayerCount(input: HTMLInputElement) {
+		const parsed = Number.parseInt(input.value, 10);
+		if (!Number.isFinite(parsed)) {
+			input.value = String(playerCount);
+			return;
+		}
+		const clamped = Math.min(128, Math.max(4, parsed));
+		input.value = String(clamped);
+		handleSliderChange(clamped);
+	}
+
 	function handleClearPlayers() {
 		tournament.clearPlayers();
 	}
@@ -80,8 +102,12 @@
 			.split('\n')
 			.map((n) => n.trim())
 			.filter(Boolean);
+		const existingNames = new Set(tsState.players.map((p) => p.name.trim().toLowerCase()));
 		names.forEach((name) => {
-			tournament.addPlayer({ id: createId(), name, lockedCourt: null });
+			if (!existingNames.has(name.toLowerCase())) {
+				tournament.addPlayer({ id: createId(), name, lockedCourt: null });
+				existingNames.add(name.toLowerCase());
+			}
 		});
 	}
 
@@ -128,11 +154,14 @@
 			>
 				<div class="mb-7 border-b border-border pb-6">
 					<span class="status-chip mb-4 border-success bg-mint text-success">Tournament setup</span>
-					<h1 class="section-heading">
-						{tsState.tournamentName || 'WINNERS COURT'}
-					</h1>
+					<div class="flex flex-wrap items-center gap-3">
+						<h1 class="section-heading">
+							{tsState.tournamentName || 'Winners Court setup'}
+						</h1>
+						<HelpButton title={HELP_WINNERS_INTRO.title} content={HELP_WINNERS_INTRO.content} />
+					</div>
 					{#if tsState.tournamentNotes}
-						<p class="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+						<p class="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
 							{tsState.tournamentNotes}
 						</p>
 					{/if}
@@ -208,7 +237,7 @@
 											>Twist Mode</span
 										>
 										<div
-											class="flex items-center justify-between rounded-card border border-border bg-muted/40 px-4 py-2.5"
+											class="flex min-h-11 items-center justify-between rounded-card border border-border bg-muted/40 px-4 py-2"
 										>
 											<span class="text-xs font-bold text-foreground">Split Partners</span>
 											<Switch.Root
@@ -216,10 +245,10 @@
 												checked={twist}
 												onCheckedChange={(v) =>
 													tournament.updateField('winnersCourt', { sides: {}, twist: v })}
-												class="relative h-[44px] w-[44px] cursor-pointer rounded-full border border-white/15 transition-all data-[state=checked]:bg-accent data-[state=unchecked]:bg-muted"
+												class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=unchecked]:border-border data-[state=unchecked]:bg-muted"
 											>
 												<Switch.Thumb
-													class="absolute top-1/2 left-1 h-5 w-5 -translate-y-1/2 rounded-full bg-white transition-transform duration-200 data-[state=checked]:translate-x-[14px] data-[state=checked]:bg-black"
+													class="pointer-events-none block h-5 w-5 translate-x-0.5 rounded-full bg-muted-foreground shadow-sm transition-transform duration-200 data-[state=checked]:translate-x-5 data-[state=checked]:bg-accent-foreground"
 												/>
 											</Switch.Root>
 										</div>
@@ -231,38 +260,68 @@
 										</p>
 									</div>
 
-									<!-- Active Courts (Calculated display) -->
+									<!-- Active Courts -->
 									<div class="flex flex-col gap-2">
 										<span class="text-xs font-semibold tracking-normal text-muted-foreground"
 											>Active Courts</span
 										>
 										<div
-											class="flex min-h-[48px] items-center justify-between rounded-card border border-border bg-muted/40 px-2 py-2.5"
+											class="flex min-h-11 items-center justify-between rounded-card border border-border bg-muted/40 px-3 py-1.5"
 										>
-											<span class="text-xs font-bold text-foreground">Courts Needed</span>
-											<span class="text-xs font-semibold text-accent-ink"
-												>{Math.floor(playerCount / 4)} Courts</span
-											>
+											<span class="text-xs font-bold text-foreground">Courts</span>
+											<div class="flex items-center overflow-hidden rounded-card border border-border bg-background">
+												<button
+													type="button"
+													aria-label="Decrease courts"
+													disabled={activeCourts <= 1}
+													onclick={() =>
+														tournament.updateField('courts', Math.max(1, activeCourts - 1))}
+													class="flex h-11 w-11 cursor-pointer items-center justify-center border-r border-border text-sm font-bold text-accent-ink transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
+												>
+													−
+												</button>
+												<span class="data-value w-9 text-center text-sm font-bold text-foreground">
+													{activeCourts}
+												</span>
+												<button
+													type="button"
+													aria-label="Increase courts"
+													disabled={activeCourts >= maxCourts}
+													onclick={() =>
+														tournament.updateField('courts', Math.min(maxCourts, activeCourts + 1))}
+													class="flex h-11 w-11 cursor-pointer items-center justify-center border-l border-border text-sm font-bold text-accent-ink transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
+												>
+													+
+												</button>
+											</div>
 										</div>
+										<p class="text-xs text-muted-foreground">
+											Up to {maxCourts} {maxCourts === 1 ? 'court' : 'courts'} for {playerCount} players.
+										</p>
 									</div>
 								</div>
 
-								<!-- Number of Players Slider (multiple of 4 for Winners Court) -->
+								<!-- Number of Players Slider -->
 								<div class="flex flex-col gap-2 pt-2">
 									<div
 										class="flex items-center justify-between text-xs font-semibold tracking-normal text-muted-foreground"
 									>
-										<span>Number of Players</span>
+										<label for="wc-player-count">Number of Players</label>
 										<div class="flex items-center gap-1.5">
 											<input
+												id="wc-player-count"
 												type="number"
 												min="4"
 												max="128"
+												step="1"
+												inputmode="numeric"
 												value={playerCount}
-												oninput={(e) => {
-													const val = parseInt((e.target as HTMLInputElement).value) || 4;
-													const rounded = Math.min(128, Math.max(4, Math.round(val / 4) * 4));
-													handleSliderChange(rounded);
+												onchange={(e) => commitPlayerCount(e.currentTarget)}
+												onblur={(e) => commitPlayerCount(e.currentTarget)}
+												onkeydown={(e) => {
+													if (e.key === 'Enter' && !e.isComposing) {
+														commitPlayerCount(e.currentTarget);
+													}
 												}}
 												class="control-field h-[48px] w-14 [appearance:textfield] border border-border bg-background py-0.5 text-center text-base font-semibold text-accent-ink focus:border-accent focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 											/>
@@ -271,10 +330,11 @@
 									</div>
 									<input
 										type="range"
+										aria-label="Number of Players slider"
 										min="4"
 										max="64"
-										step="4"
-										value={playerCount}
+										step="1"
+										value={Math.min(64, Math.max(4, playerCount))}
 										oninput={(e) => {
 											const val = parseInt((e.target as HTMLInputElement).value);
 											handleSliderChange(val);
@@ -301,11 +361,14 @@
 									<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 										<!-- Court Labels -->
 										<div class="flex flex-col gap-2 sm:col-span-2">
-											<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-												>Court Labels</span
+											<label
+												for="wc-court-format"
+												class="text-xs font-semibold tracking-normal text-muted-foreground"
+												>Court Labels</label
 											>
 											<div class="relative">
 												<select
+													id="wc-court-format"
 													value={tsState.courtFormat || 'court'}
 													onchange={(e) =>
 														tournament.updateField(
@@ -336,10 +399,11 @@
 												>Custom Court Names</span
 											>
 											<div class="grid grid-cols-2 gap-2">
-												{#each Array.from({ length: Math.max(1, Math.floor(playerCount / 4)) }, (_, i) => i) as i}
+												{#each Array.from({ length: activeCourts }, (_, i) => i) as i (i)}
 													<input
 														type="text"
 														enterkeyhint="done"
+														aria-label={`Custom name for court ${i + 1}`}
 														class="control-field border border-border bg-background px-3 py-2 text-base text-foreground transition-colors focus:border-accent focus:outline-none"
 														placeholder={`Court ${i + 1}`}
 														value={tsState.customCourtNames?.[i] || ''}
@@ -382,7 +446,7 @@
 
 						<!-- Large Action button at the bottom of the card content -->
 						<div class="mt-4 w-full space-y-3">
-							{#if isReadyToGenerate}<BookingPreview />{:else}<p
+							{#if playerCount >= 4}<BookingPreview {setupError} />{:else}<p
 									role="status"
 									class="text-sm font-semibold text-warning-ink"
 								>

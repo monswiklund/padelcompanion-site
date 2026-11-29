@@ -49,6 +49,45 @@ export const StorageService = {
 	},
 
 	/**
+	 * Get a string item from storage, supporting both raw strings and JSON-encoded strings.
+	 */
+	getString(key: string): string | null {
+		if (typeof localStorage === 'undefined') return null;
+
+		try {
+			const raw = localStorage.getItem(key);
+			if (raw === null) return null;
+			if (raw.startsWith('"')) {
+				try {
+					const parsed = JSON.parse(raw);
+					return typeof parsed === 'string' ? parsed : raw;
+				} catch {
+					return raw;
+				}
+			}
+			return raw;
+		} catch (e) {
+			console.warn(`[Storage] Failed to read string key "${key}":`, e);
+			return null;
+		}
+	},
+
+	/**
+	 * Save a string item to storage.
+	 */
+	setString(key: string, value: string): boolean {
+		if (typeof localStorage === 'undefined') return false;
+
+		try {
+			localStorage.setItem(key, value);
+			return true;
+		} catch (e) {
+			console.error(`[Storage] Failed to save string key "${key}":`, e);
+			return false;
+		}
+	},
+
+	/**
 	 * Clear all items (use with caution)
 	 */
 	clear(): void {

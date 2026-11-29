@@ -73,13 +73,18 @@ function roundsInBooking(state: Setup) {
 export function fixedSetupRounds(state: Setup) {
 	if (state.format === 'division')
 		return generateDivisionSchedule({ players: state.players, divisions: state.divisions ?? [] });
+	const bookedRounds = roundsInBooking(state);
 	return state.format === 'team'
-		? generateTeamSchedule(state)
+		? generateTeamSchedule({
+				players: state.players,
+				courts: state.courts,
+				bookedRounds
+			})
 		: generateAmericanoSchedule({
 				players: state.players,
 				courts: state.courts,
 				balanceByLevel: state.balanceByLevel,
-				bookedRounds: roundsInBooking(state)
+				bookedRounds
 			});
 }
 

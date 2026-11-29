@@ -1,35 +1,59 @@
 import './src/loadEnv.ts';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import pg from 'pg';
+import { getPgConfigFromEnv } from './src/utils/pgConfig.ts';
 
 const { Client } = pg;
 
-const client = new Client({
-	connectionString: process.env.DATABASE_URL,
-	host: process.env.PGHOST,
-	user: process.env.PGUSER,
-	password: process.env.PGPASSWORD,
-	database: process.env.PGDATABASE,
-	port: parseInt(process.env.PGPORT || '5432', 10)
-});
-
 async function migrate() {
+	const pgConfig = getPgConfigFromEnv(true);
+	if (!pgConfig) {
+		throw new Error('PostgreSQL configuration missing. Set DATABASE_URL or PGHOST.');
+	}
+
+	const migrationsDir = resolve(process.cwd(), 'backend', 'migrations');
+	const migrationFiles = readdirSync(migrationsDir)
+		.filter((name) => name.endsWith('.sql'))
+		.sort();
+
+	const client = new Client(pgConfig);
+
 	try {
 		await client.connect();
 		console.log('Connected to database for migration.');
 
 		await client.query(`
-      CREATE TABLE IF NOT EXISTS tournament_sessions (
-        id TEXT PRIMARY KEY,
-        share_code TEXT UNIQUE NOT NULL,
-        edit_token TEXT NOT NULL,
-        snapshot JSONB NOT NULL,
-        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-        last_ip TEXT
-      );
+			CREATE TABLE IF NOT EXISTS schema_migrations (
+				filename TEXT PRIMARY KEY,
+				applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			);
+		`);
 
-      CREATE INDEX IF NOT EXISTS idx_sessions_share_code ON tournament_sessions(share_code);
-    `);
+		const appliedRes = await client.query<{ filename: string }>(
+			'SELECT filename FROM schema_migrations'
+		);
+		const applied = new Set(appliedRes.rows.map((row) => row.filename));
+
+		for (const file of migrationFiles) {
+			if (applied.has(file)) {
+				console.log(`Skipping already applied migration: ${file}`);
+				continue;
+			}
+
+			const sql = readFileSync(join(migrationsDir, file), 'utf8');
+			console.log(`Applying migration: ${file}`);
+
+			await client.query('BEGIN');
+			try {
+				await client.query(sql);
+				await client.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [file]);
+				await client.query('COMMIT');
+			} catch (err) {
+				await client.query('ROLLBACK');
+				throw err;
+			}
+		}
 
 		console.log('Migration completed successfully.');
 	} catch (err) {

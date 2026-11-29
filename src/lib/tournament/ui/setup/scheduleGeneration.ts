@@ -66,7 +66,17 @@ async function generateDraw() {
 
 	const maxPossibleCourts = Math.floor(state.players.length / playersNeededPerCourt);
 
-	if (effectiveCourts > maxPossibleCourts) {
+	if (state.format === 'winners-court') {
+		const requestedCourts = Number.isSafeInteger(state.courts) && state.courts >= 1
+			? state.courts
+			: maxPossibleCourts;
+		if (requestedCourts > maxPossibleCourts) {
+			effectiveCourts = maxPossibleCourts;
+			startDetail = `Courts reduced from ${requestedCourts} to ${maxPossibleCourts}`;
+		} else {
+			effectiveCourts = requestedCourts;
+		}
+	} else if (effectiveCourts > maxPossibleCourts) {
 		if (state.format !== 'division') {
 			const oldCourts = state.courts;
 			effectiveCourts = maxPossibleCourts;
@@ -78,7 +88,8 @@ async function generateDraw() {
 
 	let generatedSchedule: any[];
 	let generatedAllRounds: any[] | null = null;
-	let bracket, winnersCourt;
+	let bracket: any;
+	let winnersCourt: any;
 
 	if (['americano', 'team', 'division'].includes(state.format)) {
 		generatedAllRounds = fixedSetupRounds({ ...state, courts: effectiveCourts });
@@ -93,9 +104,11 @@ async function generateDraw() {
 		const wcPlayers = state.players.map((p) => ({ id: p.id, name: p.name, side: null }));
 		winnersCourt = generateWinnersCourt(wcPlayers, {
 			poolCount: 1,
-			courtsPerPool: { A: Math.floor(state.players.length / 4) },
+			courtsPerPool: { A: effectiveCourts },
 			twist: state.winnersCourt?.twist ?? true
 		});
+		const actualCourts = winnersCourt?.sides?.A?.courts?.length ?? effectiveCourts;
+		effectiveCourts = actualCourts;
 		generatedSchedule = [];
 	} else if (state.format === 'teamMexicano') {
 		generatedSchedule = generateTeamMexicanoFirstRound(state.players, effectiveCourts) as any[];
@@ -109,49 +122,40 @@ async function generateDraw() {
 		generatedAllRounds = null;
 	}
 
-	// Commit the draw after generation succeeds.
-	tournament.snapshot();
-	if (state.format !== 'division' && state.courts !== effectiveCourts)
-		tournament.updateField('courts', effectiveCourts);
-	tournament.updateField('tournamentId', createId());
-	tournament.updateField('completedAt', null);
-	tournament.updateField('currentRound', 1);
-	tournament.updateField(
-		'leaderboard',
-		state.players.map((p: any, index: number) => ({
-			id: p.id,
-			name: p.name,
-			division: p.division,
-			divisionId: p.divisionId,
-			points: 0,
-			wins: 0,
-			losses: 0,
-			draws: 0,
-			matchPoints: 0,
-			played: 0,
-			pointsLost: 0,
-			byeCount: 0,
-			playedWith: [],
-			playedAgainst: [],
-			previousRank: usesIndividualStandings(state.format) ? 1 : index + 1
-		}))
-	);
+	// Commit the draw after generation succeeds in a single atomic snapshot.
+	const now = Date.now();
+	const initialLeaderboard = state.players.map((p: any, index: number) => ({
+		id: p.id,
+		name: p.name,
+		division: p.division,
+		divisionId: p.divisionId,
+		points: 0,
+		wins: 0,
+		losses: 0,
+		draws: 0,
+		matchPoints: 0,
+		played: 0,
+		pointsLost: 0,
+		byeCount: 0,
+		playedWith: [],
+		playedAgainst: [],
+		previousRank: usesIndividualStandings(state.format) ? 1 : index + 1
+	}));
 
-	if (bracket) tournament.updateField('bracket', bracket);
-	if (winnersCourt) tournament.updateField('winnersCourt', winnersCourt);
-	tournament.updateField('schedule', generatedSchedule);
-	tournament.updateField('allRounds', generatedAllRounds);
-	tournament.updateField('isLocked', true);
-	if (state.scoringMode === 'time')
-		tournament.updateTimer({
-			duration: state.pointsPerMatch,
-			remainingSeconds: state.pointsPerMatch * 60,
-			isRunning: false,
-			status: 'idle'
-		});
-	tournament.updateField('roundStartedAt', Date.now());
-	tournament.updateField('sessionStartedAt', Date.now());
-	tournament.save();
+	tournament.startTournament({
+		...(state.format !== 'division' ? { courts: effectiveCourts } : {}),
+		tournamentId: createId(),
+		completedAt: null,
+		currentRound: 1,
+		leaderboard: initialLeaderboard,
+		...(bracket ? { bracket } : {}),
+		...(winnersCourt ? { winnersCourt } : {}),
+		schedule: generatedSchedule,
+		allRounds: generatedAllRounds,
+		isLocked: true,
+		roundStartedAt: now,
+		sessionStartedAt: now
+	});
 
 	if (generatedSchedule[0]) showRoundReady(generatedSchedule[0], startDetail);
 	else
@@ -178,15 +182,7 @@ export function resetSchedule(): void {
 		'This will clear all rounds and scores.',
 		'Reset',
 		() => {
-			tournament.snapshot();
-			tournament.updateField('schedule', []);
-			tournament.updateField('currentRound', 0);
-			tournament.updateField('leaderboard', []);
-			tournament.updateField('allRounds', null);
-			tournament.updateField('isLocked', false);
-			tournament.updateField('hideLeaderboard', true);
-			tournament.updateField('manualByes', []);
-			tournament.save();
+			tournament.resetTournament();
 			showToast('Tournament reset', 'success');
 		},
 		true

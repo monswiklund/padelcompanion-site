@@ -37,18 +37,21 @@ function deepClone<T>(value: T): T {
 }
 
 function inferTournamentStatus(
-	state: Pick<TournamentState, 'schedule' | 'isLocked' | 'winnersCourt'> & {
+	state: Pick<TournamentState, 'format' | 'schedule' | 'isLocked' | 'winnersCourt'> & {
 		completedAt?: number | null;
 		bracket?: unknown;
 	}
 ): TournamentSessionStatus {
 	if (state.completedAt) return 'completed';
-	if (state.bracket && state.isLocked) return 'active';
-	const winnersCourtSides = state.winnersCourt?.sides
-		? Object.keys(state.winnersCourt.sides).length
-		: 0;
-
-	if (winnersCourtSides > 0) return 'active';
+	if (state.format === 'bracket') {
+		return state.bracket && state.isLocked ? 'active' : 'draft';
+	}
+	if (state.format === 'winners-court') {
+		const winnersCourtSides = state.winnersCourt?.sides
+			? Object.keys(state.winnersCourt.sides).length
+			: 0;
+		return winnersCourtSides > 0 ? 'active' : 'draft';
+	}
 	if (!state.schedule.length) return 'draft';
 
 	const hasIncompleteRound = state.schedule.some((round: any) => !round.completed);
@@ -68,6 +71,14 @@ export function sanitizeTournamentStateForSync(
 
 	delete (cloned as any).ui;
 	delete (cloned as any).historyData;
+	if (!Array.isArray(cloned.divisions)) cloned.divisions = [];
+	if (!isObject(cloned.divisionCourtNames)) cloned.divisionCourtNames = {};
+	if (!Array.isArray(cloned.customCourtNames)) cloned.customCourtNames = [];
+	if (!cloned.courtFormat) cloned.courtFormat = 'court';
+	if (cloned.allowPlayerReports === undefined) cloned.allowPlayerReports = true;
+	if (isObject(cloned.timer) && cloned.timer.endsAt === undefined) {
+		cloned.timer.endsAt = null;
+	}
 	return cloned as any;
 }
 
@@ -99,12 +110,20 @@ export function restoreTournamentStateFromSnapshot(
 	snapshot: TournamentSnapshot
 ): Partial<TournamentState> {
 	const state = deepClone(snapshot.state);
+	if (!Array.isArray(state.divisions)) state.divisions = [];
+	if (!isObject(state.divisionCourtNames)) state.divisionCourtNames = {};
+	if (!Array.isArray(state.customCourtNames)) state.customCourtNames = [];
+	if (!state.courtFormat) state.courtFormat = 'court';
+	if ((state as any).allowPlayerReports === undefined) (state as any).allowPlayerReports = true;
+	if (isObject((state as any).timer) && (state as any).timer.endsAt === undefined) {
+		(state as any).timer.endsAt = null;
+	}
 	repairSavedDraw(state);
 	return state;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null;
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function validPlayer(value: unknown): boolean {
@@ -149,6 +168,70 @@ function validWinnersCourt(value: unknown): boolean {
 		value.team2.every(validPlayer)
 	);
 }
+function validBracketMatch(match: unknown): boolean {
+	return (
+		isObject(match) &&
+		Number.isInteger(match.id) &&
+		Number.isInteger(match.round) &&
+		Number(match.round) > 0 &&
+		[match.score1, match.score2].every(
+			(score) =>
+				score == null || (typeof score === 'number' && Number.isInteger(score) && score >= 0)
+		)
+	);
+}
+function validBracket(bracket: unknown): boolean {
+	if (!isObject(bracket)) return false;
+	if (!Array.isArray(bracket.teams) || !bracket.teams.every(validPlayer)) return false;
+
+	if (bracket.isDualBracket === true) {
+		if (!Array.isArray(bracket.matchesA) || !bracket.matchesA.every(validBracketMatch))
+			return false;
+		if (!Array.isArray(bracket.matchesB) || !bracket.matchesB.every(validBracketMatch))
+			return false;
+		if (
+			!Number.isInteger(bracket.numRoundsA) ||
+			Number(bracket.numRoundsA) < 0 ||
+			!Number.isInteger(bracket.numRoundsB) ||
+			Number(bracket.numRoundsB) < 0
+		)
+			return false;
+		if (
+			bracket.matches != null &&
+			(!Array.isArray(bracket.matches) || !bracket.matches.every(validBracketMatch))
+		)
+			return false;
+		if (bracket.grandFinal != null && !validBracketMatch(bracket.grandFinal)) return false;
+		if (
+			bracket.teamsA != null &&
+			(!Array.isArray(bracket.teamsA) || !bracket.teamsA.every(validPlayer))
+		)
+			return false;
+		if (
+			bracket.teamsB != null &&
+			(!Array.isArray(bracket.teamsB) || !bracket.teamsB.every(validPlayer))
+		)
+			return false;
+		return true;
+	}
+
+	if (bracket.isDoubleElimination === true) {
+		if (!Array.isArray(bracket.winnersMatches) || !bracket.winnersMatches.every(validBracketMatch))
+			return false;
+		if (!Array.isArray(bracket.losersMatches) || !bracket.losersMatches.every(validBracketMatch))
+			return false;
+		if (bracket.grandFinal != null && !validBracketMatch(bracket.grandFinal)) return false;
+		return true;
+	}
+
+	return (
+		Array.isArray(bracket.matches) &&
+		Number.isInteger(bracket.numRounds) &&
+		Number(bracket.numRounds) >= 0 &&
+		Number(bracket.numRounds) <= Math.ceil(Math.log2(Math.max(1, bracket.teams.length))) &&
+		bracket.matches.every(validBracketMatch)
+	);
+}
 function validState(value: unknown): boolean {
 	if (
 		!isObject(value) ||
@@ -185,29 +268,7 @@ function validState(value: unknown): boolean {
 			))
 	)
 		return false;
-	if (
-		value.bracket != null &&
-		(!isObject(value.bracket) ||
-			!Array.isArray(value.bracket.matches) ||
-			!Array.isArray(value.bracket.teams) ||
-			!value.bracket.teams.every(validPlayer) ||
-			!Number.isInteger(value.bracket.numRounds) ||
-			Number(value.bracket.numRounds) < 0 ||
-			Number(value.bracket.numRounds) >
-				Math.ceil(Math.log2(Math.max(1, value.bracket.teams.length))) ||
-			!value.bracket.matches.every(
-				(match) =>
-					isObject(match) &&
-					Number.isInteger(match.id) &&
-					Number.isInteger(match.round) &&
-					Number(match.round) > 0 &&
-					[match.score1, match.score2].every(
-						(score) =>
-							score == null || (typeof score === 'number' && Number.isInteger(score) && score >= 0)
-					)
-			))
-	)
-		return false;
+	if (value.bracket != null && !validBracket(value.bracket)) return false;
 	if (
 		value.winnersCourt != null &&
 		(!isObject(value.winnersCourt) ||
@@ -237,10 +298,32 @@ function validState(value: unknown): boolean {
 function isTournamentSnapshot(value: unknown): value is TournamentSnapshot {
 	return (
 		isObject(value) &&
-		value.snapshotSchemaVersion === TOURNAMENT_SNAPSHOT_SCHEMA_VERSION &&
+		(value.snapshotSchemaVersion === 1 ||
+			value.snapshotSchemaVersion === TOURNAMENT_SNAPSHOT_SCHEMA_VERSION) &&
 		isObject(value.metadata) &&
 		validState(value.state)
 	);
+}
+
+function migrateV1Snapshot(snapshot: TournamentSnapshot): TournamentSnapshot {
+	const migrated = deepClone(snapshot);
+	migrated.snapshotSchemaVersion = TOURNAMENT_SNAPSHOT_SCHEMA_VERSION;
+	const state = migrated.state as any;
+	if (!Array.isArray(state.divisions)) state.divisions = [];
+	if (!isObject(state.divisionCourtNames)) state.divisionCourtNames = {};
+	if (!Array.isArray(state.customCourtNames)) state.customCourtNames = [];
+	if (!state.courtFormat) state.courtFormat = 'court';
+	if (state.allowPlayerReports === undefined) state.allowPlayerReports = true;
+	state.timer = {
+		remainingSeconds: 720,
+		isRunning: false,
+		duration: 12,
+		status: 'idle',
+		...(isObject(state.timer) ? state.timer : {}),
+		endsAt: isObject(state.timer) && state.timer.endsAt !== undefined ? state.timer.endsAt : null
+	};
+	migrated.metadata = extractTournamentSnapshotMetadata(state);
+	return migrated;
 }
 
 function isLegacyTournamentExport(value: unknown): value is LegacyTournamentExport {
@@ -262,7 +345,9 @@ export function parseTournamentSnapshot(
 	const parsed = typeof input === 'string' ? (JSON.parse(input) as unknown) : input;
 
 	if (isTournamentSnapshot(parsed)) {
-		return deepClone(parsed);
+		return parsed.snapshotSchemaVersion === 1
+			? migrateV1Snapshot(parsed)
+			: deepClone(parsed);
 	}
 
 	if (isLegacyTournamentExport(parsed)) {
@@ -290,6 +375,7 @@ export function parseTournamentSnapshot(
 			bracketScale: 100,
 			isLocked: false,
 			allowCourtChange: true,
+			allowPlayerReports: true,
 			tournamentName: parsed.name ?? '',
 			tournamentNotes: '',
 			schedule: parsed.schedule ?? [],
@@ -303,7 +389,8 @@ export function parseTournamentSnapshot(
 				remainingSeconds: 720,
 				isRunning: false,
 				duration: 12,
-				status: 'idle' as const
+				status: 'idle' as const,
+				endsAt: null
 			},
 			winnersCourt: null,
 			bracket: null,

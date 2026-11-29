@@ -3,7 +3,7 @@
 	import { bookingDuration, bookingPlan, matchGoalFeedback } from '$lib/tournament/booking';
 	import { divisionBuffer } from '$lib/tournament/ui/components/scheduleTiming';
 
-	let { setupError = '' }: { setupError?: string } = $props();
+	const { setupError = '' }: { setupError?: string } = $props();
 	let invalidGoal = $state(false);
 	const ts = $derived(tournament.state);
 	const plan = $derived(bookingPlan(ts));
@@ -47,7 +47,7 @@
 			<details>
 				<summary class="cursor-pointer py-2 text-sm font-semibold">Matches by {plan.unit}</summary>
 				<ul class="divide-y divide-border text-sm">
-					{#each plan.counts as p}<li class="flex justify-between gap-3 py-1">
+					{#each plan.counts as p (p.name)}<li class="flex justify-between gap-3 py-1">
 							<span class="min-w-0 break-words">{p.name}</span><span>{range(p.min, p.max)}</span>
 						</li>{/each}
 				</ul>
@@ -132,7 +132,7 @@
 				}}
 			/>
 		</label>
-		{#if invalidGoal}<p id="match-goal-error" role="alert">
+		{#if invalidGoal}<p id="match-goal-error" role="alert" class="text-sm font-semibold text-destructive sm:col-span-2">
 				Enter a whole number of at least 1, or leave the target empty.
 			</p>{/if}
 	</div>
@@ -171,7 +171,7 @@
 			<summary class="cursor-pointer py-2 text-sm font-semibold">Matches within the booking</summary
 			>
 			<ul class="divide-y divide-border text-sm">
-				{#each plan.bookedCounts as p}
+				{#each plan.bookedCounts as p (p.name)}
 					<li class="flex justify-between gap-3 py-1">
 						<span class="min-w-0 break-words">{p.name}</span><span>{range(p.min, p.max)}</span>
 					</li>

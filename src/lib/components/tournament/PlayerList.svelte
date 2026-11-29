@@ -2,7 +2,7 @@
 	import { Dialog } from 'bits-ui';
 	import { onMount, type Snippet } from 'svelte';
 	import { StorageService } from '$lib/shared/storage';
-	import { cn } from '$lib/shared/utils';
+	import { cn, showToast } from '$lib/shared/utils';
 	import Icons from '../Icons.svelte';
 	import { fade, slide, scale } from 'svelte/transition';
 	import { showConfirmModal } from '$lib/tournament/core/modals';
@@ -43,7 +43,7 @@
 		onReorder,
 		renderActions,
 		hintText,
-		maxItems = 100,
+		maxItems = 128,
 		showViewToggle = true,
 		defaultView = 'list',
 		showDivisions = false,
@@ -65,7 +65,14 @@
 	function handleAdd() {
 		const name = inputValue.trim();
 		if (!name) return;
-		if (items.length >= maxItems) return;
+		if (items.length >= maxItems) {
+			showToast(`Maximum ${maxItems} ${title.toLowerCase()} reached.`, 'warning');
+			return;
+		}
+		if (items.some((item) => item.name.trim().toLowerCase() === name.toLowerCase())) {
+			showToast(`${name} is already in the list.`, 'warning');
+			return;
+		}
 		onAdd(name);
 		inputValue = '';
 	}
@@ -158,8 +165,8 @@
 					class="control-button control-danger min-h-12 cursor-pointer border border-destructive/30 bg-destructive/5 px-3 text-xs font-semibold tracking-normal text-destructive/70 transition-colors hover:bg-destructive/10 hover:text-destructive"
 					onclick={() => {
 						showConfirmModal(
-							'Clear Session',
-							'Remove all players from this session?',
+							`Clear ${title}`,
+							`Remove all ${title.toLowerCase()} from this session?`,
 							'Clear All',
 							() => {
 								if (onClear) onClear();
@@ -265,7 +272,8 @@
 			>
 				{#if onReorder}
 					<span
-						class="cursor-move text-xs font-semibold tracking-normal text-foreground/10 transition-colors select-none group-hover/item:text-accent-ink"
+						aria-hidden="true"
+						class="cursor-move text-xs font-semibold tracking-normal text-foreground/20 transition-colors select-none group-hover/item:text-accent-ink"
 					>
 						<Icons name="grip" size={16} />
 					</span>
@@ -278,7 +286,7 @@
 				</span>
 
 				<div class="mr-2 flex min-w-0 flex-1 items-center gap-2">
-					<span class="truncate text-xs font-semibold tracking-normal break-words text-foreground">
+					<span class="min-w-0 text-xs font-semibold tracking-normal break-words text-foreground">
 						{item.name}
 					</span>
 					{#if showDivisions}
@@ -288,7 +296,7 @@
 							class="control-button control-icon inline-flex h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded border px-1.5 text-xs font-semibold transition-all hover:scale-105 active:scale-95 {DIVISION_CLASSES[
 								item.division || 'A'
 							] || 'border-white/5 bg-foreground/5 text-foreground/60'}"
-							title="Click to cycle division"
+							title={`Cycle division for ${item.name} (currently ${item.division || 'A'})`}
 							aria-label="Cycle division"
 						>
 							{item.division || 'A'}
@@ -299,6 +307,29 @@
 				{#if renderActions}
 					<div class="flex shrink-0 items-center gap-1.5">
 						{@render renderActions(item, idx)}
+					</div>
+				{/if}
+
+				{#if onReorder}
+					<div class="flex shrink-0 items-center">
+						<button
+							type="button"
+							aria-label={`Move ${item.name} up`}
+							disabled={idx === 0}
+							onclick={() => onReorder(idx, idx - 1)}
+							class="control-button control-ghost control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-30"
+						>
+							<Icons name="chevron-up" size={14} />
+						</button>
+						<button
+							type="button"
+							aria-label={`Move ${item.name} down`}
+							disabled={idx === items.length - 1}
+							onclick={() => onReorder(idx, idx + 1)}
+							class="control-button control-ghost control-icon flex h-[44px] w-[44px] cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-30"
+						>
+							<Icons name="chevron-down" size={14} />
+						</button>
 					</div>
 				{/if}
 
@@ -325,7 +356,7 @@
 			class="control-button control-secondary mt-3 min-h-[44px] w-full cursor-pointer rounded-lg border border-border bg-foreground/5 py-2.5 text-center text-xs font-semibold tracking-normal text-muted-foreground transition-all hover:bg-foreground/10 hover:text-foreground"
 			onclick={() => (showAll = !showAll)}
 		>
-			{showAll ? 'COLLAPSE PLAYER LIST' : `EXPAND LIST (+${items.length - 16} MORE)`}
+			{showAll ? `COLLAPSE ${title.toUpperCase()} LIST` : `EXPAND LIST (+${items.length - 16} MORE)`}
 		</button>
 	{/if}
 
@@ -372,8 +403,10 @@
 						</p>
 
 						<div class="mb-6 space-y-4">
+							<label for="batch-import-input" class="sr-only">{importTitle}</label>
 							<textarea
-								enterkeyhint="done"
+								id="batch-import-input"
+								aria-label={importTitle}
 								class="control-field min-h-[300px] w-full resize-none rounded-xl border border-border bg-foreground/[0.03] p-5 text-base font-semibold tracking-normal text-foreground transition-all placeholder:text-muted-foreground focus:border-accent focus:outline-none md:p-6"
 								placeholder={importPlaceholder}
 								bind:value={importValue}

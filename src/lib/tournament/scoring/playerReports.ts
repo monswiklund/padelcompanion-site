@@ -7,20 +7,32 @@ type Court = Sides & Scores & { court: number };
 type DrawMatch = Scores & {
 	id: number;
 	round: number;
-	completed: boolean;
-	isBye: boolean;
-	team1Id: Entrant['id'] | null;
-	team2Id: Entrant['id'] | null;
+	completed?: boolean;
+	isBye?: boolean;
+	team1Id?: Entrant['id'] | null;
+	team2Id?: Entrant['id'] | null;
+	team1?: Entrant | null;
+	team2?: Entrant | null;
+	winnerId?: Entrant['id'] | null;
+	winner?: Entrant | null;
 };
 export interface ReportingState {
 	format: string;
 	isLocked?: boolean;
 	completedAt?: number | null;
+	allowPlayerReports?: boolean;
 	players: Entrant[];
 	scoringMode?: ScoreValidationOptions['scoringMode'];
 	pointsPerMatch?: number;
 	schedule?: { number: number; completed?: boolean; name?: string; matches: Court[] }[];
-	bracket?: { matches: DrawMatch[] } | null;
+	bracket?: {
+		matches?: DrawMatch[];
+		matchesA?: DrawMatch[];
+		matchesB?: DrawMatch[];
+		winnersMatches?: DrawMatch[];
+		losersMatches?: DrawMatch[];
+		grandFinal?: DrawMatch | null;
+	} | null;
 	winnersCourt?: {
 		sides: Record<
 			string,
@@ -42,9 +54,10 @@ export interface ReportingMatch extends Sides, Scores {
 }
 
 export function currentReportingMatches(state: ReportingState): ReportingMatch[] {
-	if (state.isLocked !== true || state.completedAt) return [];
+	if (state.isLocked !== true || state.completedAt || (state as any).allowPlayerReports === false)
+		return [];
 	const matches: ReportingMatch[] = [];
-	const roster = new Map(state.players.map((p) => [p.id, p]));
+	const roster = new Map(state.players.map((p) => [String(p.id), p]));
 	function add(
 		sides: Sides,
 		scores: Scores,
@@ -55,7 +68,8 @@ export function currentReportingMatches(state: ReportingState): ReportingMatch[]
 	) {
 		if (
 			![sides.team1, sides.team2].every(
-				(team) => Array.isArray(team) && team.length && team.every((p) => p && roster.has(p.id))
+				(team) =>
+					Array.isArray(team) && team.length && team.every((p) => p && roster.has(String(p.id)))
 			)
 		)
 			return;
@@ -79,12 +93,31 @@ export function currentReportingMatches(state: ReportingState): ReportingMatch[]
 		});
 	}
 	if (state.format === 'bracket') {
-		if (!Array.isArray(state.bracket?.matches)) return [];
-		for (const m of state.bracket.matches) {
-			if (!m) continue;
-			const a = m.team1Id != null && roster.get(m.team1Id);
-			const b = m.team2Id != null && roster.get(m.team2Id);
-			if (a && b && !m.completed && !m.isBye)
+		const bracket = state.bracket;
+		if (!bracket) return [];
+		const bracketMatches: DrawMatch[] = [];
+		const seenIds = new Set<number>();
+		const collect = (list?: DrawMatch[] | null) => {
+			if (!Array.isArray(list)) return;
+			for (const m of list) {
+				if (!m || (m.id != null && seenIds.has(m.id))) continue;
+				if (m.id != null) seenIds.add(m.id);
+				bracketMatches.push(m);
+			}
+		};
+		collect(bracket.matches);
+		collect(bracket.matchesA);
+		collect(bracket.matchesB);
+		collect(bracket.winnersMatches);
+		collect(bracket.losersMatches);
+		if (bracket.grandFinal) collect([bracket.grandFinal]);
+		for (const m of bracketMatches) {
+			const id1 = m.team1Id ?? m.team1?.id;
+			const id2 = m.team2Id ?? m.team2?.id;
+			const a = id1 != null ? roster.get(String(id1)) : undefined;
+			const b = id2 != null ? roster.get(String(id2)) : undefined;
+			const isCompleted = Boolean(m.completed) || m.winnerId != null || m.winner != null;
+			if (a && b && !isCompleted && !m.isBye)
 				add({ team1: [a], team2: [b] }, m, m.round, m.id, {
 					scoringMode: 'time',
 					pointsPerMatch: 0,

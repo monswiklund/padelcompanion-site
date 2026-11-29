@@ -1,6 +1,5 @@
 <script lang="ts">
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
-	import TournamentIdentity from '$lib/components/tournament/TournamentIdentity.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
 	import { setupStartError } from '$lib/tournament/booking';
 	import BookingPreview from '$lib/components/tournament/BookingPreview.svelte';
@@ -54,8 +53,12 @@
 			.split('\n')
 			.map((n) => n.trim())
 			.filter(Boolean);
+		const existingNames = new Set(tsState.players.map((p) => p.name.trim().toLowerCase()));
 		names.forEach((name) => {
-			tournament.addPlayer({ id: createId(), name, lockedCourt: null });
+			if (!existingNames.has(name.toLowerCase())) {
+				tournament.addPlayer({ id: createId(), name, lockedCourt: null });
+				existingNames.add(name.toLowerCase());
+			}
 		});
 	}
 
@@ -80,6 +83,17 @@
 				}
 			}
 		}
+	}
+
+	function commitPlayerCount(input: HTMLInputElement) {
+		const parsed = Number.parseInt(input.value, 10);
+		if (!Number.isFinite(parsed)) {
+			input.value = String(playerCount);
+			return;
+		}
+		const clamped = Math.min(128, Math.max(4, parsed));
+		input.value = String(clamped);
+		handleSliderChange(clamped);
 	}
 
 	async function handleGenerate() {
@@ -128,7 +142,7 @@
 						{tsState.tournamentName || 'Bracket setup'}
 					</h1>
 					{#if tsState.tournamentNotes}
-						<p class="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+						<p class="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
 							{tsState.tournamentNotes}
 						</p>
 					{/if}
@@ -219,17 +233,21 @@
 									<div
 										class="flex items-center justify-between text-xs font-semibold tracking-normal text-muted-foreground"
 									>
-										<span>Number of Players</span>
+										<label for="bracket-player-count">Number of Players</label>
 										<div class="flex items-center gap-1.5">
 											<input
+												id="bracket-player-count"
 												type="number"
 												min="4"
 												max="128"
+												inputmode="numeric"
 												value={playerCount}
-												oninput={(e) => {
-													const val = parseInt((e.target as HTMLInputElement).value) || 4;
-													const clamped = Math.min(128, Math.max(4, val));
-													handleSliderChange(clamped);
+												onchange={(e) => commitPlayerCount(e.currentTarget)}
+												onblur={(e) => commitPlayerCount(e.currentTarget)}
+												onkeydown={(e) => {
+													if (e.key === 'Enter' && !e.isComposing) {
+														commitPlayerCount(e.currentTarget);
+													}
 												}}
 												class="control-field h-[48px] w-14 [appearance:textfield] border border-border bg-background py-0.5 text-center text-base font-semibold text-accent-ink focus:border-accent focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 											/>
@@ -238,10 +256,11 @@
 									</div>
 									<input
 										type="range"
+										aria-label="Number of Players slider"
 										min="4"
 										max="64"
 										step="1"
-										value={playerCount}
+										value={Math.min(64, Math.max(4, playerCount))}
 										oninput={(e) => {
 											const val = parseInt((e.target as HTMLInputElement).value);
 											handleSliderChange(val);
@@ -268,11 +287,14 @@
 									<div class="grid grid-cols-1 gap-4 text-left sm:grid-cols-2">
 										<!-- Court Labels -->
 										<div class="flex flex-col gap-2 sm:col-span-2">
-											<span class="text-xs font-semibold tracking-normal text-muted-foreground"
-												>Court Labels</span
+											<label
+												for="bracket-court-format"
+												class="text-xs font-semibold tracking-normal text-muted-foreground"
+												>Court Labels</label
 											>
 											<div class="relative">
 												<select
+													id="bracket-court-format"
 													value={tsState.courtFormat || 'court'}
 													onchange={(e) =>
 														tournament.updateField(
@@ -303,10 +325,11 @@
 												>Custom Court Names</span
 											>
 											<div class="grid grid-cols-2 gap-2">
-												{#each Array.from({ length: Math.max(1, Math.floor(playerCount / 4)) }, (_, i) => i) as i}
+												{#each Array.from({ length: Math.max(1, Math.floor(playerCount / 4)) }, (_, i) => i) as i (i)}
 													<input
 														type="text"
 														enterkeyhint="done"
+														aria-label={`Custom name for court ${i + 1}`}
 														class="control-field border border-border bg-background px-3 py-2 text-base text-foreground transition-colors focus:border-accent focus:outline-none"
 														placeholder={`Court ${i + 1}`}
 														value={tsState.customCourtNames?.[i] || ''}
@@ -349,7 +372,7 @@
 
 						<!-- Large Action button at the bottom of the card content -->
 						<div class="mt-4 w-full space-y-3">
-							{#if isReadyToGenerate}<BookingPreview />{:else}<p
+							{#if playerCount >= 4}<BookingPreview {setupError} />{:else}<p
 									role="status"
 									class="text-sm font-semibold text-warning-ink"
 								>

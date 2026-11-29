@@ -12,35 +12,29 @@ Route: `/tournament/bracket`
 
 Main implementation:
 
-- `src/tournament/pages/bracket/BracketSetup.tsx`
-- `src/tournament/bracket/bracketCore.ts`
-- `src/tournament/bracket/bracketGeneration.ts`
-- `src/tournament/bracket/matchProgression.ts`
+- `src/routes/tournament/bracket/+page.svelte`
+- `src/lib/components/tournament/BracketView.svelte`
+- `src/lib/tournament/bracket/bracketGeneration.ts`
+- `src/lib/tournament/bracket/dualBracket.ts`
+- `src/lib/tournament/bracket/bracketCore.ts`
+- `src/lib/tournament/bracket/matchProgression.ts`
 
-Setup options:
+Active UI vs engine support:
 
-| Option           | Values                             |
-| ---------------- | ---------------------------------- |
-| Entry mode       | Teams or players                   |
-| Score type       | Points, games, or sets             |
-| Pools            | Off or on                          |
-| Pool count       | 2 or more when pools are enabled   |
-| Assignment       | Random, alternate, half, or manual |
-| Shared final     | Pool winners meet in a final       |
-| Elimination type | Single or double                   |
+- `/tournament/bracket` currently creates single-elimination draws via `generateBracket` (`bracketGeneration.ts`).
+- `dualBracket.ts` and `bracketCore.ts` also provide dual-bracket and double-elimination data structures, and `playerReports.ts` supports score reporting across single, dual (`matchesA`, `matchesB`, `grandFinal`), and double-elimination (`winnersMatches`, `losersMatches`, `grandFinal`) brackets.
 
 ## Single Elimination Logic
 
-`generateSingleBracket`:
+`generateBracket` (`bracketGeneration.ts`):
 
-1. Requires at least 2 teams.
+1. Requires at least 2 entrants (`4..128` in `/tournament/bracket` setup).
 2. Expands the draw to the next power of 2.
-3. Seeds teams in input order.
-4. Creates first-round matches.
-5. Auto-advances teams with byes.
-6. Creates later rounds linked by previous match IDs.
+3. Distributes first-round byes evenly across both halves via `seedTeams`.
+4. Creates first-round and subsequent linked rounds.
+5. Resolves byes via `resolveBracketByes` — an empty branch only auto-advances once both source matches have completed.
 
-`updateMatchResult` records scores and propagates the winner into the next match. A tied score produces no winner.
+`updateBracketResult` records scores (non-negative integers `<= 999`), clears downstream results when an upstream result changes, and produces no winner on a tied score.
 
 ## Pool Bracket Logic
 
@@ -94,7 +88,7 @@ Avoid a pure bracket for social club nights where everyone expects to keep playi
 
 ## Sources
 
-- App code: `src/tournament/bracket/bracketCore.ts`
-- App code: `src/tournament/bracket/matchProgression.ts`
+- App code: `src/lib/tournament/bracket/bracketGeneration.ts`, `src/lib/tournament/bracket/bracketCore.ts`
+- App code: `src/lib/tournament/bracket/matchProgression.ts`
 - PadelFast Knockout: https://www.padelfast.com/formats/knockout
 - FIP Rules of Padel PDF: https://www.padelfip.com/wp-content/uploads/2025/12/FIP_Rules-of-Padel.pdf

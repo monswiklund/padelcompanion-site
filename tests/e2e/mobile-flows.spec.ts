@@ -489,15 +489,9 @@ test('preferences, clock, undo and late player dialogs', async ({ page }) => {
 	await page.getByRole('dialog').getByRole('button', { name: 'Reset clock', exact: true }).click();
 	await page.getByRole('button', { name: 'Display preferences', exact: true }).click();
 	await healthy(page);
-	await expect(page.getByText('Grid Configuration', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: '4', exact: true }).click();
-	await expect
-		.poll(() =>
-			page
-				.locator('.match-grid')
-				.evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(' ').length)
-		)
-		.toBe(1);
+	const display = page.getByRole('dialog', { name: 'Display preferences' });
+	await expect(display.getByRole('slider', { name: 'Match text size' })).toBeVisible();
+	await expect(display.getByRole('group', { name: 'Courts per row' })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await scoreRound(page);
 	await page.getByRole('button', { name: 'Undo last action', exact: true }).click();
@@ -514,6 +508,115 @@ test('preferences, clock, undo and late player dialogs', async ({ page }) => {
 	await expect(page.getByText('Late Mobile Player', { exact: true }).first()).toBeVisible();
 	await healthy(page);
 });
+
+for (const [format, startLabel] of [
+	['generator', 'Generate Match Schedule'],
+	['winners-court', 'Start Winners Court'],
+	['bracket', 'Generate Bracket']
+]) {
+	test(`Display preferences change the rendered ${format} matches`, async ({
+		page,
+		isMobile
+	}, testInfo) => {
+		await page.goto('/tournament/' + format);
+		await players(page, ['Ada', 'Bo', 'Cia', 'Dan', 'Eva', 'Flo', 'Gia', 'Han']);
+		await start(page, startLabel);
+		const trigger = page.getByRole('button', { name: 'Display preferences', exact: true });
+		const panel = page.getByRole('dialog', { name: 'Display preferences' });
+		const slider = panel.getByRole('slider', { name: 'Match text size' });
+		const columns = panel.getByRole('group', { name: 'Courts per row' });
+		const cards = page.locator('#current-matches .match-grid').first();
+		const fontSize = (selector: string) =>
+			page
+				.locator(selector)
+				.first()
+				.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+		const player = format === 'generator' ? '.team-names' : '.match-name';
+		const score = format === 'generator' ? '.score-entry input' : '.bracket-column input';
+
+		if (format === 'generator') {
+			await page.getByRole('textbox', { name: /match 1 team 1 score/ }).fill('14');
+			await page.getByRole('textbox', { name: /match 2 team 1 score/ }).fill('13');
+		}
+		const nameSize = await fontSize(player);
+		const scoreSize = format === 'winners-court' ? 0 : await fontSize(score);
+		await trigger.click();
+		await expect(columns).toBeHidden();
+		const before = await slider.boundingBox();
+		await slider.press('End');
+		await expect(slider).toHaveAttribute('aria-valuetext', '350%');
+		expect((await slider.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+		await expect.poll(() => fontSize(player)).toBeCloseTo(nameSize * 3.5, 1);
+		if (scoreSize) await expect.poll(() => fontSize(score)).toBeCloseTo(scoreSize * 3.5, 1);
+		if (isMobile) {
+			await slider.tap({ position: { x: 12, y: 20 } });
+			await expect(slider).not.toHaveValue('350');
+			await page.touchscreen.tap(4, 90);
+		} else {
+			await page.keyboard.press('Escape');
+			await expect(trigger).toBeFocused();
+		}
+		await expect(panel).toBeHidden();
+		await page.setViewportSize({ width: 1200, height: 850 });
+		await trigger.click();
+		if (format === 'bracket') await expect(columns).toHaveCount(0);
+		else {
+			for (const n of [1, 2]) {
+				const option = columns.getByRole('button', { name: String(n), exact: true });
+				await option.click();
+				await expect(option).toHaveAttribute('aria-pressed', 'true');
+				expect(
+					await cards.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+				).toBe(n);
+			}
+		}
+		await slider.press('End');
+		await panel.getByRole('button', { name: 'Close display preferences' }).click();
+		await page.reload();
+		await trigger.click();
+		await expect(slider).toHaveValue('350');
+		if (format !== 'bracket')
+			await expect(columns.getByRole('button', { name: '2' })).toHaveAttribute(
+				'aria-pressed',
+				'true'
+			);
+		await slider.press('Home');
+		await page.keyboard.press('Escape');
+		await page.getByRole('button', { name: 'Court view', exact: true }).click();
+		const court = '#current-matches .padel-court ';
+		const scoreControl = court + (format === 'winners-court' ? '.score button' : '.score input');
+		const courtNameSize = await fontSize(court + '.player');
+		const courtScoreSize = await fontSize(scoreControl);
+		await trigger.click();
+		await slider.press('End');
+		await page.keyboard.press('Escape');
+		await expect.poll(() => fontSize(court + '.player')).toBeCloseTo(courtNameSize * 7, 1);
+		await expect.poll(() => fontSize(scoreControl)).toBeCloseTo(courtScoreSize * 7, 1);
+		await healthy(page);
+		await page.setViewportSize({ width: 390, height: 844 });
+		const firstCourt = page.locator('#current-matches .padel-court').first();
+		expect(
+			await firstCourt.evaluate((el) => {
+				const bounds = el.getBoundingClientRect();
+				return Array.from(el.querySelectorAll('.player, .score')).every((item) => {
+					const box = item.getBoundingClientRect();
+					return box.top >= bounds.top && box.bottom <= bounds.bottom + 1;
+				});
+			})
+		).toBe(true);
+		if (format === 'generator') {
+			await expect(page.getByRole('textbox', { name: /match 1 team 1 score/ })).toHaveValue('14');
+			await page.locator('#finish-round').click();
+			await expect(page.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible();
+			await expect.poll(() => fontSize(court + '.player')).toBeCloseTo(courtNameSize * 7, 1);
+		}
+
+		if (isMobile && format === 'generator') {
+			await trigger.tap();
+			await page.screenshot({ path: testInfo.outputPath('display-mobile.png') });
+		}
+	});
+}
 
 test('player add/remove, duplicate import, list/grid and clear cancellation', async ({ page }) => {
 	await page.goto('/tournament/generator');

@@ -75,7 +75,7 @@
 	<div class="inline-flex min-w-full items-stretch gap-8 p-4">
 		{#each rounds as round, rIdx}
 			<div
-				class="flex w-64 shrink-0 flex-col gap-6"
+				class="bracket-column flex shrink-0 flex-col gap-6"
 				transition:fade={{ duration: 250, delay: rIdx * 60 }}
 			>
 				<!-- Round Header -->
@@ -127,7 +127,7 @@
 										<div class="flex min-w-0 items-center gap-3">
 											<span
 												class={cn(
-													'text-sm leading-snug font-bold tracking-normal break-words',
+													'match-name text-sm leading-snug font-bold tracking-normal break-words',
 													winner === 1 ? 'text-accent-ink' : 'text-foreground'
 												)}
 											>
@@ -146,7 +146,7 @@
 									>
 										<span
 											class={cn(
-												'min-w-0 text-sm font-bold break-words',
+												'match-name min-w-0 text-sm font-bold break-words',
 												winner === 2 ? 'text-accent-ink' : 'text-foreground'
 											)}
 										>
@@ -183,6 +183,19 @@
 </div>
 
 <style>
+	.bracket-column {
+		width: max(16rem, calc(12rem * var(--match-scale, 1)));
+	}
+	.match-name {
+		font-size: calc(0.875rem * var(--match-scale, 1));
+		line-height: 1.25;
+	}
+	.control-score {
+		font-size: calc(1.75rem * var(--match-scale, 1));
+		width: max(3rem, 2em);
+		height: max(3rem, 1.3em);
+		flex-shrink: 0;
+	}
 	.custom-scrollbar::-webkit-scrollbar {
 		height: 4px;
 	}

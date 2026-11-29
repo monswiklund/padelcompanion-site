@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import TournamentNav from '$lib/components/tournament/TournamentNav.svelte';
-	import TournamentIdentity from '$lib/components/tournament/TournamentIdentity.svelte';
 	import HistorySection from '$lib/components/tournament/HistorySection.svelte';
 	import TournamentConfig from '$lib/components/tournament/TournamentConfig.svelte';
 	import PlayerList from '$lib/components/tournament/PlayerList.svelte';
@@ -57,29 +55,6 @@
 			return;
 		}
 		tournament.updateField(key, value);
-	}
-
-	function handleSliderChange(val: number) {
-		const currentCount = tsState.players.length;
-		if (val > currentCount) {
-			const diff = val - currentCount;
-			for (let i = 0; i < diff; i++) {
-				const nextNum = currentCount + i + 1;
-				tournament.addPlayer({
-					id: createId(),
-					name: isTeam ? `Team ${nextNum}` : `Player ${nextNum}`,
-					lockedCourt: null
-				});
-			}
-		} else if (val < currentCount) {
-			const diff = currentCount - val;
-			for (let i = 0; i < diff; i++) {
-				const lastPlayer = tsState.players[tsState.players.length - 1];
-				if (lastPlayer) {
-					tournament.removePlayer(lastPlayer.id);
-				}
-			}
-		}
 	}
 
 	function getSetupTitle(format: string): string {
@@ -180,11 +155,16 @@
 		}
 		tournament.initForFormat(activeFormat);
 		const requested = page.url.searchParams.get('format');
-		if (requested === 'americano' || requested === 'mexicano') {
+		if (
+			requested === 'americano' ||
+			requested === 'mexicano' ||
+			requested === 'team' ||
+			requested === 'teamMexicano'
+		) {
 			if (!tournament.state.isLocked) handleConfigChange('format', requested);
 			const url = new URL(page.url);
 			url.searchParams.delete('format');
-			replaceState(url, page.state);
+			window.history.replaceState(window.history.state, '', url);
 		}
 		if (!tournament.state.tournamentName || isAutoSetupName(tournament.state.tournamentName)) {
 			tournament.updateField('tournamentName', getSetupTitle(tournament.state.format));
@@ -239,7 +219,9 @@
 					</div>
 					<div class="grid grid-cols-3 overflow-hidden rounded-xl border border-border bg-muted/40">
 						<div class="border-r border-border p-3 sm:min-w-24">
-							<span class="data-label block text-muted-foreground">Players</span>
+							<span class="data-label block text-muted-foreground"
+								>{isTeam ? 'Teams' : 'Players'}</span
+							>
 							<strong class="data-value mt-1 block text-xl">{playerCount}</strong>
 						</div>
 						<div class="border-r border-border p-3 sm:min-w-24">
@@ -297,7 +279,31 @@
 
 						<div class="flex min-h-[24rem] flex-col justify-between gap-8 p-5 sm:p-8">
 							{#if activeStep === 1}
-								<div in:fade={{ duration: 160 }}>
+								<div in:fade={{ duration: 160 }} class="space-y-6">
+									<div class="flex flex-col gap-2">
+										<label
+											for="t-name"
+											class="text-xs font-semibold tracking-normal text-muted-foreground"
+										>
+											Tournament Name
+										</label>
+										<input
+											type="text"
+											id="t-name"
+											enterkeyhint="done"
+											value={isAutoSetupName(tsState.tournamentName)
+												? ''
+												: tsState.tournamentName || ''}
+											oninput={(e) =>
+												tournament.updateField(
+													'tournamentName',
+													(e.currentTarget as HTMLInputElement).value
+												)}
+											class="control-field min-h-12 w-full border border-border bg-background px-4 py-3 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
+											placeholder={getSetupTitle(tsState.format)}
+										/>
+									</div>
+
 									<TournamentConfig
 										config={{
 											format: tsState.format as any,
@@ -309,8 +315,7 @@
 											pairingStrategy: tsState.pairingStrategy,
 											courtFormat: tsState.courtFormat,
 											customCourtNames: tsState.customCourtNames,
-											strictStrategy: tsState.strictStrategy ?? false,
-											allowCourtChange: tsState.allowCourtChange ?? true
+											strictStrategy: tsState.strictStrategy ?? false
 										}}
 										{playerCount}
 										onChange={handleConfigChange}

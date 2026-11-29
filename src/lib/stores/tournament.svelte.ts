@@ -2,6 +2,7 @@ import { getTournamentStorageKey } from '$lib/tournament/navigation';
 import { createId } from '$lib/shared/utils';
 import { StorageService } from '$lib/shared/storage';
 import { generateMexicanoNextRound, generateTeamMexicanoNextRound } from '$lib/tournament/scoring';
+import { playerWithoutPartner } from '$lib/tournament/scoring/mexicanoGenerator';
 import {
 	calculateUpdatedLeaderboard,
 	rankedStandings,
@@ -12,6 +13,8 @@ import { scheduleAfterRest } from '$lib/tournament/scoring/manualRest';
 import { validateRoundScores } from '$lib/tournament/scoring/scoreValidation';
 import {
 	generateNextDivisionPlayoffRound,
+	generateSemifinalRounds,
+	hasValidPlayoffSources,
 	qualificationTies,
 	validQualifierChoices
 } from '$lib/tournament/scoring/playoffGenerator';
@@ -23,7 +26,8 @@ import {
 	type WinnersCourtState
 } from '$lib/tournament/winnersCourt/winnersCourtCore';
 import { updateBracketResult as updateGeneratedBracketResult } from '$lib/tournament/bracket/bracketGeneration';
-import { normalizeTournamentState, repairSavedDraw } from '$lib/tournament/core/normalization';
+import { normalizeTournamentState } from '$lib/tournament/core/normalization';
+import { syncDivisionCourtNames } from '$lib/tournament/courtNames';
 
 // --- Types ---
 export interface Player {
@@ -32,6 +36,7 @@ export interface Player {
 	name: string;
 	lockedCourt?: number | null;
 	rotationCredit?: number;
+	joinedAtRound?: number;
 	division?: string;
 	divisionId?: string;
 }
@@ -97,7 +102,7 @@ export interface TournamentState {
 	courts: number;
 	scoringMode: 'total' | 'race' | 'time';
 	pointsPerMatch: number;
-	rankingCriteria: 'points' | 'wins' | 'winRatio' | 'pointRatio';
+	rankingCriteria: 'points' | 'avgPoints' | 'wins' | 'winRatio' | 'pointRatio';
 	courtFormat: 'number' | 'court' | 'custom';
 	customCourtNames: string[];
 	divisionCourtNames: Record<string, string[]>;
@@ -116,6 +121,7 @@ export interface TournamentState {
 	completedAt: number | null;
 	tournamentId?: string;
 	allowCourtChange: boolean;
+	allowPlayerReports?: boolean;
 	tournamentName: string;
 	tournamentNotes: string;
 	schedule: Round[];
@@ -124,12 +130,14 @@ export interface TournamentState {
 	sessionStartedAt: number | null;
 	leaderboard: any[];
 	allRounds: Round[] | null;
+	originalAllRounds?: Round[] | null;
 	historyData: any[];
 	timer: {
 		remainingSeconds: number;
 		isRunning: boolean;
 		duration: number;
 		status: 'idle' | 'running' | 'paused' | 'completed';
+		endsAt?: number | null;
 	};
 	winnersCourt: any | null;
 	winnersCourtSetup?: WinnersCourtSetupDraft | null;
@@ -169,76 +177,134 @@ export interface TournamentState {
 	[key: string]: any;
 }
 
-const DEFAULT_STATE: TournamentState = {
-	balanceByLevel: false,
-	version: 1,
-	players: [],
-	format: 'americano',
-	divisions: [],
-	courts: 2,
-	scoringMode: 'total',
-	pointsPerMatch: 24,
-	rankingCriteria: 'points',
-	courtFormat: 'court',
-	customCourtNames: [],
-	divisionCourtNames: {},
-	maxRepeats: 99,
-	pairingStrategy: 'optimal',
-	strictStrategy: false,
-	preferredPartners: [],
-	manualByes: [],
-	hideLeaderboard: true,
-	showPositionChanges: false,
-	gridColumns: 0,
-	leaderboardColumns: 1,
-	textSize: 100,
-	bracketScale: 100,
-	isLocked: false,
-	completedAt: null,
-	allowCourtChange: true,
-	tournamentName: '',
-	tournamentNotes: '',
-	schedule: [],
-	currentRound: 0,
-	roundStartedAt: null,
-	sessionStartedAt: null,
-	leaderboard: [],
-	allRounds: null,
-	historyData: [],
-	timer: {
-		remainingSeconds: 720,
-		isRunning: false,
-		duration: 12,
-		status: 'idle'
-	},
-	winnersCourt: null,
-	winnersCourtSetup: null,
-	bracket: null,
-	tiebreaker: 'difference',
-	divisionCourts: 2,
-	ui: {
-		currentRoute: '',
-		selectedMatchId: null,
-		activeBracketTab: 'A'
-	},
-	plannedStartTime: '17:00',
-	matchDuration: 15,
-	namingDrafts: {
-		americano: { name: '', notes: '' },
-		mexicano: { name: '', notes: '' },
-		team: { name: '', notes: '' },
-		teamMexicano: { name: '', notes: '' },
-		division: { name: '', notes: '' },
-		bracket: { name: '', notes: '' },
-		winnersCourt: { name: '', notes: '' }
+export function createDefaultState(): TournamentState {
+	return {
+		balanceByLevel: false,
+		version: 1,
+		players: [],
+		format: 'americano',
+		divisions: [],
+		courts: 2,
+		scoringMode: 'total',
+		pointsPerMatch: 24,
+		rankingCriteria: 'points',
+		courtFormat: 'court',
+		customCourtNames: [],
+		divisionCourtNames: {},
+		maxRepeats: 99,
+		pairingStrategy: 'optimal',
+		strictStrategy: false,
+		preferredPartners: [],
+		manualByes: [],
+		hideLeaderboard: true,
+		showPositionChanges: false,
+		gridColumns: 0,
+		leaderboardColumns: 1,
+		textSize: 100,
+		bracketScale: 100,
+		isLocked: false,
+		completedAt: null,
+		allowCourtChange: true,
+		allowPlayerReports: true,
+		tournamentName: '',
+		tournamentNotes: '',
+		schedule: [],
+		currentRound: 0,
+		roundStartedAt: null,
+		sessionStartedAt: null,
+		leaderboard: [],
+		allRounds: null,
+		originalAllRounds: null,
+		historyData: [],
+		timer: {
+			remainingSeconds: 720,
+			isRunning: false,
+			duration: 12,
+			status: 'idle',
+			endsAt: null
+		},
+		winnersCourt: null,
+		winnersCourtSetup: null,
+		bracket: null,
+		tiebreaker: 'difference',
+		divisionCourts: 2,
+		ui: {
+			currentRoute: '',
+			selectedMatchId: null,
+			activeBracketTab: 'A'
+		},
+		plannedStartTime: '17:00',
+		matchDuration: 15,
+		namingDrafts: {
+			americano: { name: '', notes: '' },
+			mexicano: { name: '', notes: '' },
+			team: { name: '', notes: '' },
+			teamMexicano: { name: '', notes: '' },
+			division: { name: '', notes: '' },
+			bracket: { name: '', notes: '' },
+			'winners-court': { name: '', notes: '' }
+		}
+	};
+}
+
+function isPlainObject(value: unknown): value is Record<string, any> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function mergeTournamentState(
+	incoming: Partial<TournamentState> | null | undefined,
+	formatOverride?: TournamentState['format']
+): TournamentState {
+	const base = createDefaultState();
+	const raw = isPlainObject(incoming) ? incoming : {};
+	const rawDrafts = isPlainObject(raw.namingDrafts) ? raw.namingDrafts : {};
+	const mergedDrafts: Record<string, { name: string; notes: string }> = {
+		...base.namingDrafts
+	};
+	for (const [key, draft] of Object.entries(rawDrafts)) {
+		const targetKey = key === 'winnersCourt' ? 'winners-court' : key;
+		if (isPlainObject(draft)) {
+			mergedDrafts[targetKey] = {
+				name: typeof draft.name === 'string' ? draft.name : '',
+				notes: typeof draft.notes === 'string' ? draft.notes : ''
+			};
+		}
 	}
-};
+
+	const merged: TournamentState = {
+		...base,
+		...raw,
+		format: formatOverride ?? (raw.format as TournamentState['format']) ?? base.format,
+		allowPlayerReports: raw.allowPlayerReports !== undefined ? Boolean(raw.allowPlayerReports) : true,
+		timer: {
+			...base.timer,
+			...(isPlainObject(raw.timer) ? raw.timer : {}),
+			endsAt: isPlainObject(raw.timer) && raw.timer.endsAt !== undefined ? raw.timer.endsAt : null
+		},
+		ui: {
+			...base.ui,
+			...(isPlainObject(raw.ui) ? raw.ui : {})
+		},
+		divisionCourtNames: isPlainObject(raw.divisionCourtNames)
+			? { ...base.divisionCourtNames, ...raw.divisionCourtNames }
+			: { ...base.divisionCourtNames },
+		namingDrafts: mergedDrafts
+	};
+
+	try {
+		return normalizeTournamentState(merged as any) as unknown as TournamentState;
+	} catch (error) {
+		console.warn('[TournamentStore] Failed to normalize tournament state:', error);
+		return merged;
+	}
+}
 
 function buildInitialLeaderboard(players: Player[], format: string): LeaderboardPlayer[] {
 	return players.map((player, index) => ({
 		id: player.id,
 		name: player.name,
 		division: player.division,
+		divisionId: player.divisionId,
 		rotationCredit: player.rotationCredit ?? 0,
 		points: 0,
 		wins: 0,
@@ -286,7 +352,7 @@ function recalculateLeaderboard(
 
 class TournamentStore {
 	// Svelte 5 Runes for reactive states
-	state = $state<TournamentState>(DEFAULT_STATE);
+	state = $state<TournamentState>(createDefaultState());
 	undoStack = $state<TournamentState[]>([]);
 	isLoaded = $state(false);
 
@@ -305,25 +371,14 @@ class TournamentStore {
 			| 'winners-court'
 	) {
 		const key = getTournamentStorageKey(format);
-		const saved = StorageService.getItem(key) as any;
+		const saved = StorageService.getItem(key) as Partial<TournamentState> | null;
 
 		this.isLoaded = false;
 
 		if (saved) {
-			const merged = {
-				...DEFAULT_STATE,
-				...saved,
-				format, // Force the active format
-				divisionCourtNames:
-					saved.divisionCourtNames &&
-					typeof saved.divisionCourtNames === 'object' &&
-					!Array.isArray(saved.divisionCourtNames)
-						? saved.divisionCourtNames
-						: DEFAULT_STATE.divisionCourtNames
-			};
-			this.state = normalizeTournamentState(merged as any) as unknown as TournamentState;
+			this.state = mergeTournamentState(saved, format);
 		} else {
-			const newState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+			const newState = createDefaultState();
 			newState.format = format;
 			if (format === 'division') {
 				newState.divisions = [
@@ -335,7 +390,7 @@ class TournamentStore {
 					}
 				];
 			}
-			this.state = normalizeTournamentState(newState as any) as unknown as TournamentState;
+			this.state = mergeTournamentState(newState, format);
 		}
 
 		this.undoStack = [];
@@ -344,7 +399,7 @@ class TournamentStore {
 	}
 
 	load() {
-		let initialFormat = 'americano';
+		let initialFormat: TournamentState['format'] = 'americano';
 		if (typeof window !== 'undefined') {
 			const path = window.location.pathname;
 			if (path.includes('/winners-court')) {
@@ -357,22 +412,12 @@ class TournamentStore {
 		}
 
 		const key = getTournamentStorageKey(initialFormat);
-		const saved = StorageService.getItem(key) as any;
+		const saved = StorageService.getItem(key) as Partial<TournamentState> | null;
 		if (saved) {
-			const merged = {
-				...DEFAULT_STATE,
-				...saved,
-				divisionCourtNames:
-					saved.divisionCourtNames &&
-					typeof saved.divisionCourtNames === 'object' &&
-					!Array.isArray(saved.divisionCourtNames)
-						? saved.divisionCourtNames
-						: DEFAULT_STATE.divisionCourtNames
-			};
-			this.state = normalizeTournamentState(merged as any) as unknown as TournamentState;
+			this.state = mergeTournamentState(saved);
 		} else {
-			const newState = JSON.parse(JSON.stringify(DEFAULT_STATE));
-			newState.format = initialFormat as any;
+			const newState = createDefaultState();
+			newState.format = initialFormat;
 			if (initialFormat === 'division') {
 				newState.divisions = [
 					{
@@ -383,7 +428,7 @@ class TournamentStore {
 					}
 				];
 			}
-			this.state = normalizeTournamentState(newState as any) as unknown as TournamentState;
+			this.state = mergeTournamentState(newState, initialFormat);
 		}
 		this.isLoaded = true;
 	}
@@ -392,9 +437,6 @@ class TournamentStore {
 		if (this.isLoaded) {
 			const key = getTournamentStorageKey(this.state.format);
 			StorageService.setItem(key, this.state);
-			if (typeof window !== 'undefined') {
-				(window as any).state = this.state;
-			}
 		}
 	}
 
@@ -419,30 +461,109 @@ class TournamentStore {
 	}
 
 	reset() {
-		this.state = JSON.parse(JSON.stringify(DEFAULT_STATE));
+		const currentFormat = this.state.format;
+		const fresh = createDefaultState();
+		fresh.format = currentFormat;
+		if (currentFormat === 'division') {
+			fresh.divisions = [{ id: 'div-A', name: 'A', courts: 1, order: 0 }];
+		}
+		this.state = mergeTournamentState(fresh, currentFormat);
 		this.undoStack = [];
+		this.save();
+	}
+
+	resetTournament() {
+		this.snapshot();
+		const duration =
+			this.state.scoringMode === 'time'
+				? this.state.pointsPerMatch
+				: (this.state.timer?.duration ?? 12);
+		this.state = {
+			...this.state,
+			isLocked: false,
+			completedAt: null,
+			tournamentId: undefined,
+			currentRound: 0,
+			roundStartedAt: null,
+			sessionStartedAt: null,
+			schedule: [],
+			leaderboard: [],
+			allRounds: null,
+			originalAllRounds: null,
+			manualByes: [],
+			winnersCourt: null,
+			bracket: null,
+			hideLeaderboard: true,
+			ui: {
+				...this.state.ui,
+				selectedMatchId: null
+			},
+			timer: {
+				duration,
+				remainingSeconds: duration * 60,
+				isRunning: false,
+				status: 'idle',
+				endsAt: null
+			}
+		};
+		this.save();
+	}
+
+	startTournament(payload: Partial<TournamentState>) {
+		this.snapshot();
+		const merged = mergeTournamentState({
+			...this.state,
+			...payload,
+			format: payload.format ?? this.state.format,
+			tournamentId: payload.tournamentId || createId(),
+			isLocked: true,
+			completedAt: null,
+			currentRound: 1,
+			hideLeaderboard: payload.hideLeaderboard ?? this.state.hideLeaderboard,
+			roundStartedAt: payload.roundStartedAt ?? Date.now(),
+			sessionStartedAt: payload.sessionStartedAt ?? Date.now(),
+			originalAllRounds: payload.allRounds
+				? JSON.parse(JSON.stringify(payload.allRounds))
+				: (payload.originalAllRounds ?? null),
+			ui: {
+				...this.state.ui,
+				...(isPlainObject(payload.ui) ? payload.ui : {}),
+				selectedMatchId: null
+			}
+		});
+		if (merged.scoringMode === 'time' && !payload.timer) {
+			merged.timer = {
+				duration: merged.pointsPerMatch,
+				remainingSeconds: merged.pointsPerMatch * 60,
+				isRunning: false,
+				status: 'idle',
+				endsAt: null
+			};
+		}
+		this.state = merged;
 		this.save();
 	}
 
 	// --- State modification methods ---
 
 	setState(payload: Partial<TournamentState>) {
-		this.state = {
-			...structuredClone(DEFAULT_STATE),
+		this.state = mergeTournamentState({
 			...payload,
 			tournamentId: payload.tournamentId || createId()
-		};
-		repairSavedDraw(this.state);
+		});
 		this.undoStack = [];
 		this.save();
 	}
 
 	updateField(key: keyof TournamentState, value: any) {
-		const dataFields = ['schedule', 'players', 'leaderboard', 'format', 'allowCourtChange'];
+		const dataFields = ['schedule', 'players', 'leaderboard', 'format', 'allowCourtChange', 'divisions'];
 		if (dataFields.includes(key as string)) {
 			this.snapshot();
 		}
 		(this.state as any)[key] = value;
+		if (key === 'format' && value !== 'mexicano') {
+			this.state.preferredPartners = [];
+		}
 		this.save();
 	}
 
@@ -468,13 +589,30 @@ class TournamentStore {
 			)
 		)
 			return false;
+		if (
+			(this.state.format === 'mexicano' || this.state.format === 'americano') &&
+			this.state.preferredPartners.length &&
+			playerWithoutPartner([...this.state.players, player], this.state.preferredPartners)
+		) {
+			return false;
+		}
 		this.snapshot();
 		if (this.state.format === 'americano' || this.state.format === 'team') {
-			this.state.format = this.state.format === 'team' ? 'teamMexicano' : 'mexicano';
+			const nextFormat = this.state.format === 'team' ? 'teamMexicano' : 'mexicano';
+			this.state.format = nextFormat;
 			this.state.allRounds = null;
+			this.state.originalAllRounds = null;
+			if (nextFormat === 'teamMexicano') {
+				this.state.preferredPartners = [];
+			}
 		}
 		if (this.state.format === 'winners-court') {
 			const pool = Object.keys(this.state.winnersCourt.sides)[0];
+			const maxPoolRound = Math.max(
+				0,
+				...Object.values(this.state.winnersCourt.sides).map((s: any) => Number(s?.round) || 0)
+			);
+			player = { ...player, joinedAtRound: maxPoolRound + 1 };
 			queueLatePlayer(this.state.winnersCourt.sides[pool], { ...player, side: pool });
 		} else {
 			const effectiveCounts = this.state.leaderboard.map(
@@ -482,6 +620,7 @@ class TournamentStore {
 			);
 			player = {
 				...player,
+				joinedAtRound: this.state.schedule.length + 1,
 				rotationCredit: effectiveCounts.length ? Math.min(...effectiveCounts) : 0
 			};
 		}
@@ -496,12 +635,89 @@ class TournamentStore {
 
 	removePlayer(playerId: string) {
 		this.snapshot();
-		this.state.players = this.state.players.filter((p) => p.id !== playerId);
+		const target = String(playerId);
+		this.state.players = this.state.players.filter((p) => String(p.id) !== target);
+		this.state.preferredPartners = this.state.preferredPartners.filter(
+			(pair) => String(pair.player1Id) !== target && String(pair.player2Id) !== target
+		);
+		this.state.manualByes = this.state.manualByes.filter((id) => String(id) !== target);
 		this.save();
 	}
 
 	clearPlayers() {
+		this.snapshot();
 		this.state.players = [];
+		this.state.preferredPartners = [];
+		this.state.manualByes = [];
+		this.save();
+	}
+
+	addDivision() {
+		const divs = [...(this.state.divisions || [])];
+		const existingNames = new Set(divs.map((d) => d.name.trim().toLowerCase()));
+		let name = '';
+		for (let i = 0; i < 26; i++) {
+			const candidate = String.fromCharCode(65 + i);
+			if (!existingNames.has(candidate.toLowerCase())) {
+				name = candidate;
+				break;
+			}
+		}
+		if (!name) name = `Div ${divs.length + 1}`;
+		divs.push({
+			id: createId(),
+			name,
+			courts: 1,
+			order: divs.length
+		});
+		this.state.divisions = divs;
+		this.state.divisionCourtNames = syncDivisionCourtNames(divs, this.state.divisionCourtNames);
+		this.save();
+	}
+
+	removeDivision(id: string): boolean {
+		const divs = this.state.divisions || [];
+		if (divs.length <= 1) return false;
+		const remaining = divs
+			.filter((d) => d.id !== id)
+			.sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+			.map((d, index) => ({ ...d, order: index }));
+		if (remaining.length === divs.length || remaining.length === 0) return false;
+
+		this.snapshot();
+		const fallback = remaining[0];
+		this.state.divisions = remaining;
+		this.state.players = this.state.players.map((player) =>
+			player.divisionId === id
+				? { ...player, divisionId: fallback.id, division: fallback.name }
+				: player
+		);
+		this.state.divisionCourtNames = syncDivisionCourtNames(
+			remaining,
+			this.state.divisionCourtNames
+		);
+		this.save();
+		return true;
+	}
+
+	updateDivision(id: string, field: 'name' | 'courts', value: string | number) {
+		const divs = this.state.divisions || [];
+		if (!divs.some((d) => d.id === id)) return;
+		if (field === 'name') {
+			const nextName = String(value);
+			this.state.divisions = divs.map((d) => (d.id === id ? { ...d, name: nextName } : d));
+			this.state.players = this.state.players.map((player) =>
+				player.divisionId === id ? { ...player, division: nextName } : player
+			);
+		} else {
+			const nextCourts = Math.max(1, Math.min(50, Math.floor(Number(value) || 1)));
+			const updated = divs.map((d) => (d.id === id ? { ...d, courts: nextCourts } : d));
+			this.state.divisions = updated;
+			this.state.divisionCourtNames = syncDivisionCourtNames(
+				updated,
+				this.state.divisionCourtNames
+			);
+		}
 		this.save();
 	}
 
@@ -522,6 +738,8 @@ class TournamentStore {
 			score1,
 			score2
 		);
+		if ((updatedBracket as unknown) === this.state.bracket) return;
+		this.snapshot();
 		this.state.bracket = updatedBracket as any;
 		this.save();
 	}
@@ -573,11 +791,27 @@ class TournamentStore {
 		this.save();
 	}
 
-	updateWinnersCourtResult(side: string, courtIndex: number, winner: 1 | 2) {
+	updateWinnersCourtResult(side: string, courtIndex: number, winner: 1 | 2 | null) {
 		if (this.state.completedAt) return;
 		if (!this.state.winnersCourt) return;
-		const updated = recordCourtResult(this.state.winnersCourt, side, courtIndex, winner);
-		this.state.winnersCourt = updated;
+		const sideState = this.state.winnersCourt.sides?.[side];
+		const court = sideState?.courts?.[courtIndex];
+		if (!court) return;
+		this.snapshot();
+		if (winner === null) {
+			const newSides = { ...this.state.winnersCourt.sides };
+			const newCourts = [...sideState.courts];
+			newCourts[courtIndex] = { ...court, winner: null };
+			newSides[side] = { ...sideState, courts: newCourts };
+			this.state.winnersCourt = { ...this.state.winnersCourt, sides: newSides };
+		} else {
+			this.state.winnersCourt = recordCourtResult(
+				this.state.winnersCourt,
+				side,
+				courtIndex,
+				winner
+			);
+		}
 		this.save();
 	}
 
@@ -589,12 +823,19 @@ class TournamentStore {
 			console.error('[WC] Advance round error:', result.error);
 			return String(result.error);
 		}
+		this.snapshot();
 		this.state.winnersCourt = result;
+		const maxPoolRound = Math.max(
+			1,
+			...Object.values(result.sides || {}).map((s: any) => Number(s?.round) || 1)
+		);
+		this.state.currentRound = maxPoolRound;
 		this.save();
 	}
 
 	clearWinnersCourtSide(side: string) {
 		if (!this.state.winnersCourt) return;
+		this.snapshot();
 		const cleared = clearSide(this.state.winnersCourt, side);
 		this.state.winnersCourt = cleared;
 		this.save();
@@ -603,19 +844,123 @@ class TournamentStore {
 	// --- Match & Rounds ---
 
 	swapMatchCourt(roundIndex: number, matchIndex: number, newCourt: number) {
+		const round = this.state.schedule[roundIndex];
+		const targetMatch = round?.matches?.[matchIndex];
+		if (!round || !targetMatch || !Number.isInteger(newCourt) || newCourt < 1) return;
+		const oldCourt = targetMatch.court;
+		if (oldCourt === newCourt) return;
+
 		this.snapshot();
 		const newSchedule = [...this.state.schedule];
-		if (newSchedule[roundIndex] && newSchedule[roundIndex].matches[matchIndex]) {
-			const newMatches = [...newSchedule[roundIndex].matches];
-			newMatches[matchIndex] = { ...newMatches[matchIndex], court: newCourt };
-			newSchedule[roundIndex] = { ...newSchedule[roundIndex], matches: newMatches };
-			this.state.schedule = newSchedule;
-			this.save();
+		const newMatches = round.matches.map((match) => ({ ...match }));
+		const occupantIdx = newMatches.findIndex(
+			(match, idx) => idx !== matchIndex && match.court === newCourt
+		);
+		if (occupantIdx !== -1) {
+			newMatches[occupantIdx].court = oldCourt;
 		}
+		newMatches[matchIndex].court = newCourt;
+		newSchedule[roundIndex] = { ...round, matches: newMatches };
+		this.state.schedule = newSchedule;
+		this.save();
+	}
+
+	updateMatchScore(roundIndex: number, matchIndex: number, nextMatch: Match) {
+		if (this.state.completedAt) return;
+		const round = this.state.schedule[roundIndex];
+		if (!round || !round.matches?.[matchIndex]) return;
+		this.snapshot();
+		const newMatches = round.matches.map((m, idx) => (idx === matchIndex ? nextMatch : m));
+		const newSchedule = this.state.schedule.map((r, idx) =>
+			idx === roundIndex ? { ...r, matches: newMatches } : r
+		);
+		this.state.schedule = newSchedule;
+		this.save();
+	}
+
+	editMatchScoreInPlace(roundIndex: number, matchIndex: number, nextMatch: Match) {
+		if (this.state.completedAt) return;
+		const round = this.state.schedule[roundIndex];
+		if (!round || !round.matches?.[matchIndex]) return;
+
+		this.snapshot();
+		const updatedMatches = round.matches.map((m, idx) => (idx === matchIndex ? nextMatch : m));
+		const updatedRound: Round = { ...round, matches: updatedMatches };
+		let newSchedule = this.state.schedule.map((r, idx) =>
+			idx === roundIndex ? updatedRound : r
+		);
+
+		const completedRounds = newSchedule.filter((r) => r.completed);
+		const recalculated = recalculateLeaderboard(this.state.players, completedRounds, this.state);
+
+		const isRoundValid = validateRoundScores(updatedRound, this.state).length === 0;
+		if (this.state.format === 'division' && isRoundValid) {
+			const hasPlayoffs = newSchedule.some((r) => r.name === 'Semifinal' || r.name === 'Final');
+			if (!updatedRound.name && hasPlayoffs) {
+				const oldCompletedLeague = this.state.schedule.filter((r) => r.completed && !r.name);
+				const oldLeaderboard = recalculateLeaderboard(
+					this.state.players,
+					oldCompletedLeague,
+					this.state
+				);
+				const savedSemi = newSchedule.find((r) => r.name === 'Semifinal');
+				const oldPlayoffState = {
+					...this.state,
+					schedule: this.state.schedule.filter((r) => !r.name),
+					leaderboard: oldLeaderboard
+				} as unknown as Parameters<typeof generateSemifinalRounds>[0];
+				const newPlayoffState = {
+					...this.state,
+					schedule: newSchedule.filter((r) => !r.name),
+					leaderboard: recalculated
+				} as unknown as Parameters<typeof generateSemifinalRounds>[0];
+
+				const newTies = qualificationTies(newPlayoffState);
+				const choices = savedSemi?.qualifierChoices;
+				const tiesInvalidated =
+					newTies.length > 0 && !validQualifierChoices(newTies, choices ?? []);
+
+				const oldSemis = generateSemifinalRounds(oldPlayoffState, choices);
+				const newSemis = generateSemifinalRounds(newPlayoffState, choices);
+				const serializeSemis = (
+					rounds: Array<{
+						matches: Array<{
+							team1: Array<{ id: string | number }>;
+							team2: Array<{ id: string | number }>;
+						}>;
+					}>
+				) =>
+					rounds
+						.flatMap((r) => r.matches)
+						.map((m) => `${m.team1.map((p) => p.id).join(',')}v${m.team2.map((p) => p.id).join(',')}`)
+						.join('|');
+
+				if (tiesInvalidated || serializeSemis(oldSemis) !== serializeSemis(newSemis)) {
+					newSchedule = newSchedule.filter((r) => !r.name);
+					this.state.currentRound = newSchedule.length;
+					this.state.ui.selectedMatchId = null;
+				}
+			} else if (updatedRound.name === 'Semifinal') {
+				const finalRound = newSchedule.find((r) => r.name === 'Final');
+				const semis = newSchedule
+					.filter((r) => r.name === 'Semifinal')
+					.flatMap((r) => r.matches);
+				if (finalRound && finalRound.matches.some((m) => !hasValidPlayoffSources(m, semis))) {
+					newSchedule = newSchedule.filter((r) => r.name !== 'Final');
+					this.state.currentRound = newSchedule.length;
+					this.state.ui.selectedMatchId = null;
+				}
+			}
+		}
+
+		this.state.schedule = newSchedule;
+		this.state.leaderboard = recalculated;
+		this.save();
 	}
 
 	addRound(round: Round) {
 		this.state.schedule.push({ ...round, number: this.state.schedule.length + 1 });
+		this.state.currentRound = this.state.schedule.length;
 		this.state.isLocked = true;
 		this.state.hideLeaderboard = false;
 		this.save();
@@ -649,24 +994,34 @@ class TournamentStore {
 			round && !round.completed && hasScore ? this.scoreRound(round, completedAt) : null;
 		if (result && !result.ok)
 			return `Check the scores for round ${round!.number}. ${result.errors[0]}.`;
+
+		const nextSchedule = result
+			? [...schedule.slice(0, -1), result.round]
+			: round && !round.completed && !hasScore
+				? schedule.slice(0, -1)
+				: schedule;
+
 		if (
 			!result &&
 			format !== 'bracket' &&
 			format !== 'winners-court' &&
-			!schedule.some((r) => r.completed)
+			!nextSchedule.some((r) => r.completed)
 		)
 			return 'Enter the scores for the first round before finishing the tournament.';
 
 		const finished: TournamentState = {
 			...this.state,
-			schedule: result ? [...schedule.slice(0, -1), result.round] : schedule,
+			schedule: nextSchedule,
 			leaderboard: result?.leaderboard ?? this.state.leaderboard,
-			currentRound: result ? schedule.length : this.state.currentRound,
+			currentRound:
+				format === 'bracket' || format === 'winners-court'
+					? Math.max(1, this.state.currentRound)
+					: nextSchedule.length,
 			hideLeaderboard: false,
 			showPositionChanges: false,
 			completedAt,
 			roundStartedAt: null,
-			timer: { ...this.state.timer, isRunning: false, status: 'paused' }
+			timer: { ...this.state.timer, isRunning: false, status: 'paused', endsAt: null }
 		};
 		try {
 			saveHistory(finished);
@@ -734,8 +1089,10 @@ class TournamentStore {
 				pairingStrategy: this.state.pairingStrategy,
 				maxRepeats: this.state.maxRepeats,
 				strictStrategy: this.state.strictStrategy,
-				scheduleLength: newSchedule.length
-			}) as any;
+				scheduleLength: newSchedule.length,
+				rankingCriteria: this.state.rankingCriteria,
+				tiebreaker: this.state.tiebreaker
+			} as any) as any;
 		} else if (this.state.format === 'teamMexicano') {
 			nextRoundBase = generateTeamMexicanoNextRound({
 				leaderboard: newLeaderboard,
@@ -744,8 +1101,10 @@ class TournamentStore {
 				scheduleLength: newSchedule.length,
 				pairingStrategy: this.state.pairingStrategy,
 				maxRepeats: this.state.maxRepeats,
-				strictStrategy: this.state.strictStrategy
-			}) as any;
+				strictStrategy: this.state.strictStrategy,
+				rankingCriteria: this.state.rankingCriteria,
+				tiebreaker: this.state.tiebreaker
+			} as any) as any;
 		} else if (this.state.format === 'division') {
 			if (this.state.allRounds && nextRoundIndex < this.state.allRounds.length) {
 				nextRoundBase = { ...this.state.allRounds[nextRoundIndex] };
@@ -774,7 +1133,12 @@ class TournamentStore {
 			};
 		}
 		this.snapshot();
-		if (revisedRounds) this.state.allRounds = revisedRounds;
+		if (revisedRounds) {
+			if (!this.state.originalAllRounds && this.state.allRounds) {
+				this.state.originalAllRounds = JSON.parse(JSON.stringify(this.state.allRounds));
+			}
+			this.state.allRounds = revisedRounds;
+		}
 		if (nextRoundBase && nextRoundBase.matches.length > 0) {
 			newSchedule.push(nextRoundBase);
 		} else {
@@ -783,7 +1147,7 @@ class TournamentStore {
 
 		this.state.schedule = newSchedule;
 		this.state.leaderboard = newLeaderboard;
-		this.state.currentRound = nextRoundIndex;
+		this.state.currentRound = newSchedule.length;
 		this.state.manualByes = [];
 		this.state.roundStartedAt = nextRoundBase ? completedAt : null;
 		if (nextRoundBase && this.state.scoringMode === 'time') {
@@ -792,7 +1156,8 @@ class TournamentStore {
 				duration,
 				remainingSeconds: duration * 60,
 				isRunning: false,
-				status: 'idle'
+				status: 'idle',
+				endsAt: null
 			};
 		}
 		this.state.ui.selectedMatchId = null;
@@ -800,10 +1165,21 @@ class TournamentStore {
 		return { ok: true };
 	}
 
-	editRound(roundIndex: number, matchIndex?: number) {
+	editRound(
+		roundIndex: number,
+		matchIndex?: number,
+		options?: { keepLaterRounds?: boolean }
+	) {
 		if (this.state.completedAt || roundIndex < 0 || roundIndex >= this.state.schedule.length)
 			return;
 		this.snapshot();
+
+		if (options?.keepLaterRounds) {
+			this.state.ui.selectedMatchId =
+				matchIndex != null ? `round-${roundIndex}-match-${matchIndex}` : null;
+			this.save();
+			return;
+		}
 
 		const newSchedule = this.state.schedule.slice(0, roundIndex + 1);
 		newSchedule[roundIndex] = {
@@ -812,11 +1188,30 @@ class TournamentStore {
 			durationSeconds: undefined
 		};
 
+		if (this.state.originalAllRounds) {
+			this.state.allRounds = JSON.parse(JSON.stringify(this.state.originalAllRounds));
+		}
+
+		const targetRound = roundIndex + 1;
+		const removedLateIds = new Set(
+			this.state.players
+				.filter((p) => p.joinedAtRound != null && p.joinedAtRound > targetRound)
+				.map((p) => String(p.id))
+		);
+		if (removedLateIds.size > 0) {
+			this.state.players = this.state.players.filter((p) => !removedLateIds.has(String(p.id)));
+			this.state.preferredPartners = this.state.preferredPartners.filter(
+				(pair) =>
+					!removedLateIds.has(String(pair.player1Id)) &&
+					!removedLateIds.has(String(pair.player2Id))
+			);
+		}
+
 		const completedRounds = newSchedule.slice(0, roundIndex).filter((round) => round.completed);
 		const recalculated = recalculateLeaderboard(this.state.players, completedRounds, this.state);
 
 		this.state.schedule = newSchedule;
-		this.state.currentRound = roundIndex;
+		this.state.currentRound = roundIndex + 1;
 		this.state.leaderboard = recalculated;
 		this.state.manualByes = [];
 		this.state.roundStartedAt = null;

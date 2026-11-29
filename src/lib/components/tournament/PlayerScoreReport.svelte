@@ -10,7 +10,7 @@
 		type ScoreReport
 	} from '$lib/tournament/scoring/playerReports';
 
-	let {
+	const {
 		code,
 		playerId,
 		match,
@@ -53,11 +53,15 @@
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!match || !code || sending || recorded) return;
+		if (match.pool != null && !winner) {
+			error = 'Choose which team won the match.';
+			return;
+		}
 		const target = identity;
 		const [score1, score2] =
 			match.pool != null
 				? [Number(winner === 1), Number(winner === 2)]
-				: values.map((v) => (/^\d+$/.test(v) ? Number(v) : NaN));
+				: values.map((v) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN));
 		const report = { key: match.key, playerId, score1, score2 };
 		const invalid = reportError(match, report);
 		if (invalid) {
@@ -80,12 +84,25 @@
 	function enter(i: number, value: string) {
 		values[i] = value;
 		error = '';
+		if (match?.rules.scoringMode === 'total') {
+			if (value.trim() === '') {
+				values[1 - i] = '';
+			} else if (/^\d+$/.test(value) && Number(value) <= match.rules.pointsPerMatch) {
+				values[1 - i] = String(match.rules.pointsPerMatch - Number(value));
+			}
+		}
+	}
+
+	function handleBlur(i: number) {
+		const value = values[i].trim();
 		if (
-			match?.rules.scoringMode === 'total' &&
+			match?.rules.scoringMode === 'race' &&
 			/^\d+$/.test(value) &&
-			Number(value) <= match.rules.pointsPerMatch
-		)
-			values[1 - i] = String(match.rules.pointsPerMatch - Number(value));
+			Number(value) < match.rules.pointsPerMatch &&
+			values[1 - i].trim() === ''
+		) {
+			values[1 - i] = String(match.rules.pointsPerMatch);
+		}
 	}
 </script>
 
@@ -133,7 +150,7 @@
 				</p>
 				<p class="report-note text-sm">Ask the organizer for a correction.</p>
 			{:else}
-				<form onsubmit={submit} aria-label="Report your result" class="space-y-3">
+				<form onsubmit={submit} novalidate aria-label="Report your result" class="space-y-3">
 					<fieldset
 						disabled={sending}
 						class="min-w-0"
@@ -150,9 +167,9 @@
 									<input
 										type="radio"
 										name="winner"
-										required
 										bind:group={winner}
 										value={side}
+										onchange={() => (error = '')}
 										aria-label={names[i] + ' won'}
 									/>
 									{courtView ? (winner === side ? 'Selected' : 'Choose winner') : names[i]}
@@ -165,13 +182,14 @@
 									<div class:entry-box={courtView} class:filled={values[i] !== ''}>
 										<input
 											aria-label={names[i] + ' score'}
-											required
+											aria-invalid={Boolean(error)}
+											aria-describedby={error ? 'report-error' : undefined}
 											inputmode="numeric"
-											pattern="[0-9]+"
 											placeholder="Score"
 											value={values[i]}
 											onfocus={(e) => e.currentTarget.select()}
 											oninput={(e) => enter(i, e.currentTarget.value)}
+											onblur={() => handleBlur(i)}
 											class="score-input min-h-11 w-16 shrink-0 rounded border border-border bg-background px-2 text-center text-base"
 										/>
 										{#if courtView}<Pencil size={13} aria-hidden="true" />{/if}
@@ -187,7 +205,7 @@
 								control={scoreControl}
 							/>
 						{:else}
-							{#each [1, 2] as side}
+							{#each [1, 2] as side (side)}
 								<div class="flex min-h-11 items-center justify-between gap-3">
 									{#if match.pool == null}<span class="min-w-0 break-words">{names[side - 1]}</span
 										>{/if}
@@ -196,7 +214,9 @@
 							{/each}
 						{/if}
 					</fieldset>
-					{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
+					{#if error}<p id="report-error" role="alert" class="text-sm font-semibold text-destructive">
+							{error}
+						</p>{/if}
 					<div class="report-actions">
 						<div class="report-note text-sm">
 							{#if courtView}{@render rules()}{/if}
@@ -204,7 +224,7 @@
 									>Not submitted</span
 								>{/if}
 						</div>
-						<button disabled={sending} class="control-button control-primary min-h-11 px-4"
+						<button type="submit" disabled={sending} class="control-button control-primary min-h-11 px-4"
 							>{sending ? 'Sending…' : 'Submit result'}</button
 						>
 					</div>

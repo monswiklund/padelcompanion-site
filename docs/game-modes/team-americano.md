@@ -8,19 +8,20 @@ External Americano references describe Team Americano as the same structure as i
 
 ## Website Behavior
 
+Route: `/tournament/generator`
+
 Format value: `team`
 
 Main implementation:
 
-- `src/tournament/scoring/americanoCore.ts`
-- `src/tournament/ui/setup/scheduleGeneration.ts`
-- `src/context/TournamentContext.tsx`
+- `src/lib/tournament/scoring/americanoCore.ts`
+- `src/lib/tournament/ui/setup/scheduleGeneration.ts`
+- `src/lib/stores/tournament.svelte.ts`
+- `src/lib/components/tournament/TournamentConfig.svelte`
 
 Product status:
 
-- The logic still exists.
-- The current React format selector mainly exposes Americano and Mexicano.
-- Code comments in `TournamentConfig.tsx` describe `team` as effectively deprecated in the UI, but state normalization and schedule generation still support it.
+- Fully supported in `/tournament/generator` (`Team` format option) and via `?format=team`.
 
 ## Scheduling Logic
 
@@ -28,23 +29,21 @@ Product status:
 
 Algorithm:
 
-1. Copy the team list.
-2. If the team count is odd, add a BYE placeholder.
-3. Keep the first team fixed and rotate the rest.
-4. Pair teams from opposite ends of the rotated list.
-5. Each match is represented as `team1: [team]` versus `team2: [team]`.
-6. Limit matches by available courts.
-7. Mark teams not used in a round as byes.
+1. Copy the team list (excluding byes).
+2. Generate every team-v-team pairing via `roundRobinPairs` (circle method).
+3. Split rounds across the available courts and pack overflow fixtures with `packMatches` and `orderRounds`.
+4. When a shorter `bookedRounds` limit is set, balance team appearances inside the booked rounds while keeping every original fixture in the full draw.
+5. Each match is represented as `team1: [team]` versus `team2: [team]`, with unused teams recorded in `byes`.
 
 This is 1v1 at the schedule entity level because each "player" record is actually a full team name or team entry.
 
 ## Scoring And Ranking
 
-The app uses the same scoreboard and leaderboard update pipeline as Americano:
+The app uses the same scoreboard and leaderboard pipeline as Americano:
 
-- Team entries receive their scored points.
-- Wins, losses, draws, points lost, and played count are tracked.
-- Default ranking is total points, then wins.
+- Team entries receive their scored points and opponent points (`pointsLost`).
+- Wins, losses, draws, played count, and `playedAgainst` are tracked.
+- Standings use the active ranking criterion (`points` by default, or `avgPoints`, `wins`, `winRatio`, `pointRatio`), breaking ties by points, wins, draws, and fewer points conceded, with shared ranks for exact ties.
 
 ## Good Fit
 
@@ -58,5 +57,5 @@ It is less suitable when you want player mixing or self-balancing competitive ro
 
 ## Sources
 
-- App code: `src/tournament/scoring/americanoCore.ts`
+- App code: `src/lib/tournament/scoring/americanoCore.ts`
 - PadelFast Americano, Team Americano section: https://www.padelfast.com/formats/americano

@@ -23,14 +23,19 @@ jobs:
           docker build -f backend/Dockerfile -t padel-companion-api:test .
           container="$(docker run -d -e SESSION_STORE=file padel-companion-api:test)"
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          healthy=false
           for attempt in $(seq 1 20); do
             if docker exec "$container" node -e "fetch('http://127.0.0.1:8787/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"; then
-              exit 0
+              healthy=true
+              break
             fi
             sleep 1
           done
-          docker logs "$container"
-          exit 1
+          if [ "$healthy" != true ]; then
+            docker logs "$container"
+            exit 1
+          fi
+          docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,size=32m --cap-drop ALL padel-companion-api:test node --import tsx/esm -e "console.log('ro-ok')"
 
   deploy:
     needs: verify
@@ -106,7 +111,7 @@ jobs:
           cd "$release"
           docker compose -p ops -f ops/docker-compose.api.yml config --quiet
           docker compose -p ops -f ops/docker-compose.api.yml build api
-          docker compose -p ops -f ops/docker-compose.api.yml run --rm -T --no-deps api npm run api:migrate </dev/null
+          docker compose -p ops -f ops/docker-compose.api.yml run --rm -T --no-deps api node --import tsx/esm backend/migrate.ts </dev/null
 
           ln -sfn "releases/$RELEASE_ID" "$current"
           switched=true
@@ -133,6 +138,7 @@ jobs:
             sleep 2
           done
           [ "$public_healthy" = true ]
+          curl --fail --silent --show-error -H "Origin: https://padelcompanion.se" -D - https://api.padelcompanion.se/api/health -o /dev/null | grep -qi "^access-control-allow-origin:[[:space:]]*https://padelcompanion\.se"
 
           trap - ERR
           find "$base/releases" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' \

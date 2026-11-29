@@ -13,6 +13,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
     security_opt:
       - no-new-privileges:true
     mem_limit: 512m

@@ -12,13 +12,13 @@ Route: `/tournament/generator`
 
 Format value: `teamMexicano`
 
-UI access: choose Mexicano, then enable Team Mode.
+UI access: choose `Team Mex` in `/tournament/generator` (or `?format=teamMexicano`).
 
 Main implementation:
 
-- `src/tournament/scoring/teamMexicanoGenerator.ts`
-- `src/components/tournament/TournamentConfig.tsx`
-- `src/context/TournamentContext.tsx`
+- `src/lib/tournament/scoring/teamMexicanoGenerator.ts`
+- `src/lib/components/tournament/TournamentConfig.svelte`
+- `src/lib/stores/tournament.svelte.ts`
 
 Minimum setup:
 
@@ -40,11 +40,12 @@ Each match is represented as `team1: [team]` versus `team2: [team]`.
 
 `generateTeamMexicanoNextRound`:
 
-1. Sorts teams by leaderboard points.
-2. Removes manual byes.
-3. Applies the selected pairing strategy.
-4. Creates matches up to the court limit.
-5. Places manual byes and unused teams into byes.
+1. Excludes manual byes (matched by `String(team.id)`).
+2. Prioritizes teams with fewer `played + rotationCredit`, then more byes (`fairness`).
+3. Ranks teams using the canonical standings comparator (`rankingCriteria`, points, wins, draws, fewer points conceded).
+4. Applies the selected pairing strategy (`optimal` with median-gap allowance across all adjacent standings, lookahead, and opponent-swap repair; or explicit rank patterns `oneTwo`, `oneThree`, `oneFour`).
+5. Sorts final match pairs descending by combined standing/points so Court 1 receives the top-ranked matchup rather than rested 0-point teams.
+6. Places manual byes and unused teams into byes.
 
 ## Pairing Strategies
 
@@ -59,9 +60,7 @@ Repeat avoidance reads `playedAgainst`, which is populated by the shared leaderb
 
 ## Scoring And Ranking
 
-Team entries accumulate points from their match score. The next round uses the updated team leaderboard.
-
-Team Mexicano should avoid draws if the organizer wants clean progression and clearer standings, but the shared stat model can record draws.
+Team entries accumulate points from their match score. The next round uses the updated team leaderboard and active `rankingCriteria` (`points` by default, or `avgPoints`, `wins`, `winRatio`, `pointRatio`), with ties broken by points, wins, draws, and fewer points conceded and shared ranks for exact ties.
 
 ## Good Fit
 
@@ -73,6 +72,6 @@ Use Team Mexicano when:
 
 ## Sources
 
-- App code: `src/tournament/scoring/teamMexicanoGenerator.ts`
+- App code: `src/lib/tournament/scoring/teamMexicanoGenerator.ts`
 - PadelFast Mexicano, Team Mexicano section: https://www.padelfast.com/formats/mexicano
 - Padel Americanos format overview: https://padelamericanos.com/

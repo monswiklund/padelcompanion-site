@@ -13,67 +13,134 @@
 
 	let roundSeconds = $state(0);
 	let totalSeconds = $state(0);
-	let intervalId: any = null;
+	let intervalId: ReturnType<typeof setInterval> | null = null;
+	let flashTimeoutId: ReturnType<typeof setTimeout> | null = null;
 	let audioCtx: AudioContext | null = null;
+	let lastBeepSecond = -1;
+
+	function computeTimedRemaining(now: number): number {
+		if (timer.isRunning && timer.endsAt != null) {
+			return Math.max(0, Math.ceil((timer.endsAt - now) / 1000));
+		}
+		return Math.max(0, timer.remainingSeconds ?? 0);
+	}
+
+	function syncClocks() {
+		const now = Date.now();
+		if (sessionStartedAt) {
+			totalSeconds = Math.max(0, Math.floor((now - sessionStartedAt) / 1000));
+		}
+
+		if (isTimed) {
+			const next = computeTimedRemaining(now);
+			roundSeconds = next;
+			if (timer.isRunning && timer.status !== 'completed') {
+				if (next <= 0) {
+					handleComplete();
+				} else if (next <= 3 && next !== lastBeepSecond) {
+					lastBeepSecond = next;
+					void playBeep(440, 0.2);
+				}
+			}
+		} else if (roundStartedAt && (timer.isRunning || timer.status !== 'paused')) {
+			roundSeconds = Math.max(0, Math.floor((now - roundStartedAt) / 1000));
+		}
+	}
 
 	$effect(() => {
-		if (isTimed) {
-			roundSeconds = timer.remainingSeconds;
-		} else if (roundStartedAt) {
-			roundSeconds = Math.floor((Date.now() - roundStartedAt) / 1000);
-		}
-
-		if (sessionStartedAt) {
-			totalSeconds = Math.floor((Date.now() - sessionStartedAt) / 1000);
-		}
+		// Track reactive dependencies so local clocks stay in sync with store updates.
+		void timer.isRunning;
+		void timer.status;
+		void timer.remainingSeconds;
+		void timer.endsAt;
+		void isTimed;
+		void roundStartedAt;
+		void sessionStartedAt;
+		syncClocks();
 	});
 
 	$effect(() => {
-		if (timer.isRunning && timer.status !== 'completed') {
-			if (!intervalId) {
-				intervalId = setInterval(() => {
-					if (isTimed) {
-						if (roundSeconds <= 1) {
-							handleComplete();
-							roundSeconds = 0;
-						} else {
-							if (roundSeconds <= 4) playBeep(440, 0.2);
-							roundSeconds -= 1;
-							tournament.updateTimer({ remainingSeconds: roundSeconds });
-						}
-					} else {
-						roundSeconds += 1;
-					}
-					totalSeconds += 1;
-				}, 1000);
+		if (typeof document === 'undefined') return;
+		const onVisibilityChange = () => {
+			if (document.visibilityState === 'visible') {
+				syncClocks();
 			}
-		} else {
+		};
+		document.addEventListener('visibilitychange', onVisibilityChange);
+
+		if (timer.isRunning && timer.status !== 'completed') {
+			intervalId = setInterval(() => {
+				syncClocks();
+			}, 1000);
+		}
+
+		return () => {
+			document.removeEventListener('visibilitychange', onVisibilityChange);
 			if (intervalId) {
 				clearInterval(intervalId);
 				intervalId = null;
 			}
-		}
+		};
 	});
 
 	onDestroy(() => {
 		if (intervalId) clearInterval(intervalId);
+		if (flashTimeoutId) clearTimeout(flashTimeoutId);
+		if (typeof document !== 'undefined') {
+			document.body.classList.remove('timer-finished-flash');
+		}
+		if (audioCtx && audioCtx.state !== 'closed') {
+			void audioCtx.close().catch(() => {});
+		}
 	});
 
 	function handleComplete() {
-		tournament.updateTimer({ isRunning: false, status: 'completed', remainingSeconds: 0 });
-		playBeep(880, 1.0);
+		lastBeepSecond = -1;
+		tournament.updateTimer({
+			isRunning: false,
+			status: 'completed',
+			remainingSeconds: 0,
+			endsAt: null
+		});
+		void playBeep(880, 1.0);
 		showToast('Round time is up', 'info');
 		document.body.classList.add('timer-finished-flash');
-		setTimeout(() => document.body.classList.remove('timer-finished-flash'), 1000);
+		if (flashTimeoutId) clearTimeout(flashTimeoutId);
+		flashTimeoutId = setTimeout(() => document.body.classList.remove('timer-finished-flash'), 1000);
 	}
 
 	function toggleStart() {
-		const newRunning = !timer.isRunning;
-		tournament.updateTimer({
-			isRunning: newRunning,
-			status: newRunning ? 'running' : 'paused'
-		});
-		if (newRunning) playBeep(880, 0.1);
+		if (timer.isRunning) {
+			const remaining = isTimed ? computeTimedRemaining(Date.now()) : timer.remainingSeconds;
+			tournament.updateTimer({
+				isRunning: false,
+				status: 'paused',
+				remainingSeconds: remaining,
+				endsAt: null
+			});
+			return;
+		}
+
+		lastBeepSecond = -1;
+		if (isTimed) {
+			const shouldReset =
+				timer.status === 'completed' || timer.remainingSeconds <= 0 || roundSeconds <= 0;
+			const startSeconds = shouldReset ? timer.duration * 60 : roundSeconds;
+			roundSeconds = startSeconds;
+			tournament.updateTimer({
+				isRunning: true,
+				status: 'running',
+				remainingSeconds: startSeconds,
+				endsAt: Date.now() + startSeconds * 1000
+			});
+		} else {
+			tournament.updateTimer({
+				isRunning: true,
+				status: 'running',
+				endsAt: null
+			});
+		}
+		void playBeep(880, 0.1);
 	}
 
 	function resetRound() {
@@ -84,11 +151,18 @@
 				: 'Start counting this round from zero?',
 			'Reset clock',
 			() => {
+				lastBeepSecond = -1;
 				if (isTimed) {
 					const seconds = timer.duration * 60;
-					tournament.updateTimer({ isRunning: false, status: 'idle', remainingSeconds: seconds });
+					tournament.updateTimer({
+						isRunning: false,
+						status: 'idle',
+						remainingSeconds: seconds,
+						endsAt: null
+					});
 				} else {
 					tournament.updateField('roundStartedAt', Date.now());
+					roundSeconds = 0;
 				}
 				showToast('Round clock reset', 'success');
 			}
@@ -103,12 +177,17 @@
 		return h > 0 ? `${h}:${timeStr}` : timeStr;
 	}
 
-	function playBeep(freq: number, dur: number) {
+	async function playBeep(freq: number, dur: number) {
 		try {
-			if (!audioCtx) {
-				audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+			const AudioCtx =
+				window.AudioContext ||
+				(window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+			if (!audioCtx || audioCtx.state === 'closed') {
+				audioCtx = new AudioCtx();
 			}
-			if (audioCtx.state === 'suspended') audioCtx.resume();
+			if (audioCtx.state === 'suspended') {
+				await audioCtx.resume();
+			}
 			const osc = audioCtx.createOscillator();
 			const gain = audioCtx.createGain();
 			osc.type = 'sine';

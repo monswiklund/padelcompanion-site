@@ -10,6 +10,7 @@
 		canReport,
 		currentReportingMatches,
 		playsMatch,
+		reportError,
 		type ScoreReport
 	} from '$lib/tournament/scoring/playerReports';
 	import { followPlayer } from '$lib/tournament/followPlayer';
@@ -53,6 +54,8 @@
 	let displayState = $state<any>(null);
 	let lastUpdated = $state('');
 	let lastContact = $state('');
+	let codeInput = $state('');
+	let retryNonce = $state(0);
 
 	const activeRound = $derived(displayState?.schedule?.at(-1) ?? null);
 	const upcomingRounds = $derived(
@@ -63,8 +66,33 @@
 			!liveState.hideLeaderboard &&
 			!['winners-court', 'bracket'].includes(liveState.format)
 	);
+	const standingsHiddenNote = $derived(
+		Boolean(
+			liveState &&
+				liveState.hideLeaderboard &&
+				!['winners-court', 'bracket'].includes(liveState.format)
+		)
+	);
 	const tvMode = $derived(browser && page.url.searchParams.get('view') === 'tv');
-	const standings = $derived(showStandings ? rankedStandings(liveState as TournamentState) : []);
+	const rawStandings = $derived(showStandings ? rankedStandings(liveState as TournamentState) : []);
+	const standings = $derived.by(() => {
+		if (!rawStandings.length || liveState?.format !== 'division' || !liveState?.divisions?.length) {
+			return rawStandings;
+		}
+		const orderMap = new Map<string, number>();
+		[...liveState.divisions]
+			.sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0))
+			.forEach((d: any, idx: number) => {
+				orderMap.set(d.id, idx);
+				orderMap.set(d.name, idx);
+			});
+		return [...rawStandings].sort((a: any, b: any) => {
+			const oa = orderMap.get(a.divisionId ?? a.division ?? 'A') ?? 999;
+			const ob = orderMap.get(b.divisionId ?? b.division ?? 'A') ?? 999;
+			if (oa !== ob) return oa - ob;
+			return a.currentRank - b.currentRank;
+		});
+	});
 	const groupStage = $derived(
 		liveState?.format === 'division' &&
 			liveState.schedule.some((round: { name?: string }) => round.name)
@@ -77,9 +105,11 @@
 		if (!reports.length) return state;
 		const display = structuredClone(state);
 		const matches = currentReportingMatches(display);
+		const appliedKeys = new Set<string>();
 		for (const report of reports) {
+			if (appliedKeys.has(report.key)) continue;
 			const current = matches.find((m) => m.key === report.key);
-			if (!current || !canReport(current)) continue;
+			if (!current || !canReport(current) || reportError(current, report)) continue;
 			if (current.pool != null) {
 				display.winnersCourt.sides[current.pool].courts[current.index].winner =
 					report.score1 === 1 ? 1 : 2;
@@ -90,6 +120,7 @@
 						: display.schedule.at(-1)?.matches[current.index];
 				if (target) Object.assign(target, { score1: report.score1, score2: report.score2 });
 			}
+			appliedKeys.add(report.key);
 		}
 		return display;
 	}
@@ -125,8 +156,10 @@
 
 	$effect(() => {
 		const code = shareCode;
+		void retryNonce;
 		followExpanded = false;
 		followedId = code ? (StorageService.getItem<string>('follow-player-' + code, '') ?? '') : '';
+		codeInput = code ?? '';
 		liveState = null;
 		displayState = null;
 		lastContact = '';
@@ -138,8 +171,11 @@
 		}
 		status = 'loading';
 		let active = true;
-		let timer: number;
+		let stopped = false;
+		let timer: number | undefined;
 		async function poll(sessionCode: string) {
+			if (!active || stopped) return;
+			if (typeof document !== 'undefined' && document.hidden) return;
 			try {
 				const snapshot = await CloudService.getSession(sessionCode);
 				if (!active) return;
@@ -154,19 +190,53 @@
 				lastContact = new Date().toLocaleTimeString();
 				status = 'ready';
 				errorMessage = '';
+				if (state.completedAt) {
+					stopped = true;
+					return;
+				}
 			} catch (error) {
 				if (!active) return;
 				if (!liveState) status = 'error';
 				errorMessage = error instanceof Error ? error.message : 'Failed to load tournament';
+				if ((error as { status?: number })?.status === 404) {
+					stopped = true;
+					return;
+				}
 			}
-			timer = window.setTimeout(() => poll(sessionCode), POLL_MS);
+			if (active && !stopped) {
+				timer = window.setTimeout(() => poll(sessionCode), POLL_MS);
+			}
 		}
+		function handleVisibilityChange() {
+			if (!active || stopped || document.hidden) return;
+			window.clearTimeout(timer);
+			void poll(code!);
+		}
+		document.addEventListener('visibilitychange', handleVisibilityChange);
 		void poll(code);
 		return () => {
 			active = false;
+			stopped = true;
 			window.clearTimeout(timer);
+			document.removeEventListener('visibilitychange', handleVisibilityChange);
 		};
 	});
+
+	function handleRetry() {
+		if (!shareCode) return;
+		retryNonce += 1;
+	}
+
+	function handleOpenCode(event: SubmitEvent) {
+		event.preventDefault();
+		const cleaned = codeInput.trim().toUpperCase();
+		if (!cleaned) return;
+		if (cleaned === shareCode) {
+			retryNonce += 1;
+		} else {
+			goto('/tournament/session/?code=' + encodeURIComponent(cleaned));
+		}
+	}
 
 	function getCourtName(court: number, division?: string | null) {
 		return getCourtDisplayName(liveState, court, division);
@@ -228,7 +298,7 @@
 			</div>
 		{:else if status === 'error'}
 			<div class="flex min-h-[70dvh] items-center justify-center">
-				<div class="broadcast-panel w-full max-w-md p-8 text-center">
+				<div class="broadcast-panel w-full max-w-md space-y-6 p-8 text-center">
 					<div class="space-y-2">
 						<h1 class="font-display text-3xl font-semibold tracking-normal text-foreground">
 							Sync failed
@@ -237,8 +307,35 @@
 							{errorMessage}
 						</p>
 					</div>
-					<div class="mt-8">
-						<Button variant="secondary" onclick={() => goto('/tournament/history')} fullWidth>
+					<form onsubmit={handleOpenCode} class="space-y-2 text-left">
+						<label for="session-code-input" class="block text-xs font-semibold text-muted-foreground">
+							Enter tournament code
+						</label>
+						<div class="flex gap-2">
+							<input
+								id="session-code-input"
+								type="text"
+								enterkeyhint="go"
+								autocorrect="off"
+								autocapitalize="characters"
+								spellcheck="false"
+								bind:value={codeInput}
+								oninput={() => (codeInput = codeInput.toUpperCase())}
+								placeholder="e.g. ABC123"
+								class="control-field min-h-11 flex-1 border border-border bg-background px-3 text-base font-semibold text-foreground uppercase placeholder:text-muted-foreground focus:border-accent focus:outline-none"
+							/>
+							<button type="submit" class="control-button control-primary min-h-11 px-4">
+								Open
+							</button>
+						</div>
+					</form>
+					<div class="space-y-2">
+						{#if shareCode}
+							<Button type="button" variant="primary" onclick={handleRetry} fullWidth>
+								Retry
+							</Button>
+						{/if}
+						<Button type="button" variant="secondary" onclick={() => goto('/tournament/history')} fullWidth>
 							Back to history
 						</Button>
 					</div>
@@ -258,8 +355,8 @@
 								? 'Completed tournament'
 								: 'Live spectator'}
 					</div>
-					<h1 class="section-heading max-w-[14ch]">
-						{liveState.tournamentName || 'Arena session'}
+					<h1 class="section-heading break-words">
+						{activeTournamentName(liveState.tournamentName, liveState.format)}
 					</h1>
 					<p class="text-xs font-semibold tracking-normal text-muted-foreground">
 						Code {shareCode?.toUpperCase()} · Updated {lastUpdated}
@@ -318,7 +415,7 @@
 									onchange={(e) => selectPlayer(e.currentTarget.value)}
 								>
 									<option value="">Choose your name or team</option>
-									{#each liveState.players as player}
+									{#each liveState.players as player (player.id)}
 										<option value={String(player.id)}>{player.name}</option>
 									{/each}
 								</select>
@@ -382,7 +479,7 @@
 									state={displayState}
 									readOnly
 									{courtView}
-									reportMatch={followVisible ? match : null}
+									reportMatch={match}
 									{reportForm}
 								/>
 							{:else if liveState.format === 'winners-court'}
@@ -390,7 +487,8 @@
 									state={displayState}
 									readOnly
 									{courtView}
-									reportMatch={followVisible ? match : null}
+									{followedId}
+									reportMatch={match}
 									{reportForm}
 								/>
 							{:else}
@@ -408,12 +506,12 @@
 										</p>
 									</div>
 									<div class={courtView ? 'court-grid' : 'divide-y divide-border'}>
-										{#each activeRound?.matches ?? [] as fixture, i}
+										{#each activeRound?.matches ?? [] as fixture, i (`${fixture.court}-${i}`)}
 											{@const matchDivision =
 												liveState.format === 'division'
 													? (fixture.team1[0] as any)?.division || 'A'
 													: null}
-											{@const ownMatch = followVisible && courtView && match?.index === i}
+											{@const ownMatch = courtView && match?.index === i}
 											<article
 												class="spectator-match"
 												class:court-card={courtView}
@@ -422,7 +520,7 @@
 												<h3>{getCourtName(fixture.court, matchDivision)}</h3>
 												{#if ownMatch}{@render reportForm()}
 												{:else if courtView}
-													<PadelCourt team1={fixture.team1} team2={fixture.team2}>
+													<PadelCourt team1={fixture.team1} team2={fixture.team2} {followedId}>
 														{#snippet control(side)}<strong
 																>{(side === 1 ? fixture.score1 : fixture.score2) ?? '–'}</strong
 															>{/snippet}
@@ -449,6 +547,31 @@
 											</div>
 										{/if}
 									</div>
+									{#if activeRound?.byes?.length}
+										<div class="border-t border-border bg-muted/20 px-5 py-4">
+											<h3 class="mb-2 text-xs font-semibold tracking-normal text-muted-foreground">
+												{activeRound?.name === 'Semifinal' || activeRound?.name === 'Final'
+													? 'Not in playoffs'
+													: liveState.format === 'division' ||
+														  liveState.format === 'team' ||
+														  liveState.format === 'teamMexicano'
+														? 'Resting teams'
+														: 'Resting players'}
+											</h3>
+											<div class="flex flex-wrap gap-2">
+												{#each activeRound.byes as bye (bye.id)}
+													<span
+														class="rounded-full border px-3 py-1 text-xs font-semibold {String(bye.id) ===
+														followedId
+															? 'border-accent bg-accent/15 text-accent-ink'
+															: 'border-border bg-card text-foreground'}"
+													>
+														{bye.name}
+													</span>
+												{/each}
+											</div>
+										</div>
+									{/if}
 								</section>
 
 								{#if liveState.format === 'division' && !liveState.hideLeaderboard}
@@ -461,19 +584,43 @@
 											Upcoming
 										</h2>
 										<div class="grid gap-3 md:grid-cols-2">
-											{#each upcomingRounds.slice(0, 4) as round}
+											{#each upcomingRounds.slice(0, 4) as round (round.number)}
 												<div class="border border-border bg-muted/40 p-4">
-													<div class="mb-2 text-sm font-semibold text-foreground">
-														{round.name || `Round ${round.number}`}
+													<div class="mb-2 flex items-center justify-between gap-2">
+														<span class="text-sm font-semibold text-foreground">
+															{round.name || `Round ${round.number}`}
+														</span>
+														<span class="text-xs font-semibold text-muted-foreground">
+															{round.matches.length} {round.matches.length === 1 ? 'match' : 'matches'}
+														</span>
 													</div>
-													<div class="text-xs font-semibold text-muted-foreground">
-														{round.matches.length} matches
-													</div>
+													<ul class="space-y-1.5 text-xs text-muted-foreground">
+														{#each round.matches as m, mIdx (`${m.court}-${mIdx}`)}
+															{@const mDiv =
+																liveState.format === 'division'
+																	? (m.team1[0] as any)?.division || 'A'
+																	: null}
+															<li class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+																<span class="font-semibold text-accent-ink"
+																	>{getCourtName(m.court, mDiv)}</span
+																>
+																<span class="min-w-0 break-words text-foreground">
+																	{formatTeam(m.team1)} vs {formatTeam(m.team2)}
+																</span>
+															</li>
+														{/each}
+													</ul>
 												</div>
 											{/each}
 										</div>
 									</section>
 								{/if}
+							{/if}
+
+							{#if standingsHiddenNote}
+								<p class="border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
+									Standings are currently hidden by the organizer.
+								</p>
 							{/if}
 						</div>
 
@@ -490,7 +637,7 @@
 									</p>
 								</div>
 								<div class="divide-y divide-border">
-									{#each standings as player, index}
+									{#each standings as player, index (player.id ?? index)}
 										{#if liveState.format === 'division' && (!index || player.division !== standings[index - 1].division)}
 											<h3 class="px-4 py-2 text-sm font-semibold">
 												Division {player.division || 'A'}

@@ -10,7 +10,7 @@
 	import { createId, showToast } from '$lib/shared/utils';
 	import { showConfirmModal } from '$lib/tournament/core/modals';
 	import { CloudService } from '$lib/tournament/sync/cloud';
-	import { getTournamentRoute } from '$lib/tournament/navigation';
+	import { getTournamentRoute, tournamentFormatNames } from '$lib/tournament/navigation';
 	import { tournament } from '$lib/stores/tournament.svelte';
 	import Icons from '../Icons.svelte';
 	import { fade, scale } from 'svelte/transition';
@@ -52,7 +52,7 @@
 			`Switch to "${item.summary.name || 'Untitled'}"? Current progress will be overwritten.`,
 			'Restore',
 			() => {
-				tournament.setState(item.data);
+				tournament.setState({ ...item.data, tournamentId: createId() });
 				showToast('Tournament restored', 'success');
 				const targetRoute = getTournamentRoute(item.data);
 				goto(targetRoute);
@@ -145,12 +145,14 @@
 		</div>
 
 		<div class="group relative w-full sm:w-80">
+			<label for="history-search" class="sr-only">Search tournament history</label>
 			<div
 				class="absolute top-1/2 left-4 flex -translate-y-1/2 items-center justify-center text-muted-foreground transition-colors group-focus-within:text-accent-ink"
 			>
 				<Icons name="search" size={18} />
 			</div>
 			<input
+				id="history-search"
 				type="search"
 				enterkeyhint="search"
 				placeholder="Search sessions..."
@@ -236,6 +238,12 @@
 					</thead>
 					<tbody>
 						{#each filteredHistory as item (item.id)}
+							{@const isTeamFormat = ['team', 'teamMexicano', 'division'].includes(
+								item.summary.format
+							)}
+							{@const formatLabel =
+								tournamentFormatNames[item.summary.format as keyof typeof tournamentFormatNames] ||
+								item.summary.format}
 							<tr
 								class="group/row border-b border-border transition-all last:border-b-0 hover:bg-card/20"
 							>
@@ -247,16 +255,22 @@
 										{item.summary.name || 'UNTITLED SESSION'}
 									</div>
 									<div class="mt-1 text-xs tracking-normal text-muted-foreground">
-										{item.summary.playerCount} Players · {item.summary.roundCount} Rounds
+										{item.summary.playerCount}
+										{isTeamFormat
+											? item.summary.playerCount === 1
+												? 'Team'
+												: 'Teams'
+											: item.summary.playerCount === 1
+												? 'Player'
+												: 'Players'} · {item.summary.roundCount}
+										{item.summary.roundCount === 1 ? 'Round' : 'Rounds'}
 									</div>
 								</td>
 								<td class="hidden px-6 py-5 sm:table-cell">
 									<span
 										class="border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-semibold tracking-normal text-accent-ink"
 									>
-										{item.summary.format === 'winners-court'
-											? 'Winners Court'
-											: item.summary.format}
+										{formatLabel}
 									</span>
 								</td>
 								<td class="hidden px-6 py-5 md:table-cell">
@@ -276,25 +290,30 @@
 								<td class="px-6 py-5 text-right">
 									<div class="flex items-center justify-end gap-2">
 										<button
+											type="button"
 											onclick={() => handleLoad(item)}
 											class="control-button control-secondary min-h-12 cursor-pointer border border-border bg-card px-4 py-2 text-xs font-semibold tracking-normal text-foreground transition-colors hover:border-accent hover:bg-accent hover:text-accent-foreground"
 										>
 											Restore
 										</button>
 										<button
+											type="button"
 											onclick={() =>
 												downloadTournamentData(
 													`${item.summary.name || 'tournament'}.json`,
 													item.data
 												)}
 											class="control-button control-secondary control-icon min-h-12 min-w-12 cursor-pointer border border-border bg-card p-2.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+											aria-label="Download JSON"
 											title="Download JSON"
 										>
 											<Icons name="download" size={12} />
 										</button>
 										<button
+											type="button"
 											onclick={() => handleDelete(item.id, item.summary.name)}
 											class="control-button control-danger control-icon min-h-12 min-w-12 cursor-pointer border border-border bg-card p-2.5 text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive"
+											aria-label="Delete"
 											title="Delete"
 										>
 											<Icons name="trash" size={12} />
@@ -355,19 +374,36 @@
 								Enter the unique share code from your other device to continue the session here.
 							</p>
 							<div class="group relative">
+								<label for="cloud-share-code" class="sr-only">Share code</label>
 								<input
+									id="cloud-share-code"
 									type="text"
 									enterkeyhint="done"
+									autocorrect="off"
+									autocapitalize="characters"
+									spellcheck="false"
 									placeholder="Code..."
 									class="control-field w-full border border-border bg-background px-4 py-4 text-center text-xl font-semibold tracking-normal text-accent-ink transition-colors placeholder:text-muted-foreground focus:border-accent focus:outline-none"
 									bind:value={shareCode}
 									oninput={() => (shareCode = shareCode.toUpperCase())}
+									onkeydown={(e) => {
+										if (
+											e.key === 'Enter' &&
+											!e.isComposing &&
+											shareCode.trim() &&
+											!isLoadingCode
+										) {
+											e.preventDefault();
+											void handleLoadByCode();
+										}
+									}}
 								/>
 							</div>
 						</div>
 
 						<div class="flex items-center gap-3">
 							<button
+								type="button"
 								disabled={isLoadingCode}
 								onclick={() => (isOpenByCode = false)}
 								class="control-button control-ghost min-h-12 flex-1 cursor-pointer py-3 text-xs font-semibold tracking-normal text-muted-foreground transition-colors hover:text-foreground"

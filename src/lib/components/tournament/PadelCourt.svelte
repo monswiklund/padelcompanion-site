@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	type Entrant = { name: string; id?: string | number };
-	let {
+	const {
 		team1,
 		team2,
 		followedId,
@@ -23,10 +23,10 @@
 		<path d="M200 5v190" stroke="#f8f9ff" stroke-width="1.6" stroke-dasharray="3 2" />
 		<path d="M196 5h8m-8 190h8" stroke="#f8f9ff" stroke-width="3" />
 	</svg>
-	{#each [1, 2] as n}
+	{#each [1, 2] as n (n)}
 		{@const team = n === 1 ? team1 : team2}
 		<div class="court-half">
-			{#each team as player, i}
+			{#each team as player, i (player.id ?? i)}
 				<span
 					class="player"
 					class:followed={followedId && String(player.id) === followedId}
@@ -87,21 +87,32 @@
 		order: 2;
 	}
 	.score {
+		max-width: 100%;
 		order: 1;
 	}
 	.score :global(input:not([type='radio'])),
 	.score :global(strong),
 	.score :global(button),
 	.score :global(label) {
-		display: inline-grid;
-		place-items: center;
 		min-width: 2.9rem;
 		min-height: 2.75rem;
 		padding: 0.15rem 0.5rem;
 		border-radius: 0.35rem;
 		text-align: center;
-		font: 700 1.8rem/1 var(--font-display);
+		font: 700 calc(1.8rem * var(--match-scale, 1))/1 var(--font-display);
 		font-variant-numeric: tabular-nums;
+	}
+	.score :global(input:not([type='radio'])),
+	.score :global(strong),
+	.score :global(button) {
+		display: inline-grid;
+		place-items: center;
+	}
+	.score :global(label) {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
 	}
 	.score :global(input:not([type='radio'])),
 	.score :global(button),
@@ -111,7 +122,9 @@
 		border: 1px solid #b5c9e3;
 	}
 	.score :global(input:not([type='radio'])) {
-		width: 3.25rem;
+		width: max(3.25rem, 1.8em);
+		max-width: 100%;
+		height: max(2.75rem, 1.3em);
 		cursor: text;
 	}
 	.score :global(strong) {
@@ -120,7 +133,7 @@
 	}
 	.score :global(button),
 	.score :global(label) {
-		font: 650 0.84rem/1.1 var(--font-sans);
+		font: 650 calc(0.84rem * var(--match-scale, 1))/1.1 var(--font-sans);
 		cursor: pointer;
 	}
 	.score :global(button[aria-pressed='true']),

@@ -60,6 +60,8 @@ export function validateRoundScores(
 	return errors;
 }
 
+export const MAX_SCORE_VALUE = 999;
+
 export function validateMatchScore(
 	match: Pick<ScoreValidationMatch, 'score1' | 'score2'>,
 	options: ScoreValidationOptions
@@ -72,7 +74,7 @@ export function validateMatchScore(
 	}
 
 	if (!isValidScoreValue(score1) || !isValidScoreValue(score2)) {
-		return 'scores must be whole numbers';
+		return `scores must be whole numbers between 0 and ${MAX_SCORE_VALUE}`;
 	}
 
 	if (requireWinner && score1 === score2) {
@@ -100,10 +102,10 @@ export function validateMatchScore(
 }
 
 export function isValidScoreValue(value: number): boolean {
-	return Number.isSafeInteger(value) && value >= 0;
+	return Number.isSafeInteger(value) && value >= 0 && value <= MAX_SCORE_VALUE;
 }
 
-export function parseScoreInput(value: string, max = Infinity): number | null {
+export function parseScoreInput(value: string, max = MAX_SCORE_VALUE): number | null {
 	const trimmed = value.trim();
 	if (trimmed === '') return null;
 	if (!/^\d+$/.test(trimmed)) return null;

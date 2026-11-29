@@ -147,7 +147,12 @@ export interface DivisionScheduleConfig {
 }
 
 export function divisionRosterError(players: Player[], divisions: DivisionConfig[]): string {
+	if (!divisions?.length) return 'Add at least one division before starting.';
 	if (players.length < 2) return 'Add at least two teams to start a division.';
+	const divisionIds = new Set(divisions.map((d) => d.id));
+	if (players.some((p) => p.divisionId && !divisionIds.has(p.divisionId))) {
+		return 'Assign every team to a valid division before starting.';
+	}
 	for (const division of divisions) {
 		const members = players.filter((p) => (p.divisionId || divisions[0]?.id) === division.id);
 		if (members.length === 1)
@@ -164,6 +169,7 @@ export function divisionRosterError(players: Player[], divisions: DivisionConfig
  */
 export function generateDivisionSchedule(config: DivisionScheduleConfig): Round[] {
 	const { players, divisions } = config;
+	if (!divisions?.length) return [];
 
 	// Group players by divisionId
 	const teamsByDivId = new Map<string, Player[]>();

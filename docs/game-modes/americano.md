@@ -14,9 +14,11 @@ Format value: `americano`
 
 Main implementation:
 
-- `src/tournament/scoring/americanoCore.ts`
-- `src/context/TournamentContext.tsx`
-- `src/tournament/ui/setup/scheduleGeneration.ts`
+- `src/lib/tournament/scoring/americanoCore.ts`
+- `src/lib/tournament/scoring/manualRest.ts`
+- `src/lib/stores/tournament.svelte.ts`
+- `src/lib/tournament/ui/setup/scheduleGeneration.ts`
+- `src/lib/tournament/booking.ts`
 
 Minimum setup:
 
@@ -30,13 +32,12 @@ Minimum setup:
 
 Algorithm:
 
-1. Copy the player list.
-2. If the count is odd, add a BYE placeholder.
-3. Keep the first player fixed and rotate the rest with the circle method.
-4. In each logical round, pair players from opposite ends of the rotated list.
-5. Combine two pairs into one doubles match.
-6. Keep only the number of matches that fit on the configured courts.
-7. Mark everyone not used in that round as a bye.
+1. For exactly 8 players, use the 7-round whist design (`EIGHT_PLAYER_ROUNDS`) where every player partners every other player once and faces every other player twice.
+2. For all other field sizes, generate a complete partnership cycle with `roundRobinPairs` (circle method) and add the minimal regular set of extra partnerships for `4k + 2` and `4k + 3` rosters so total games per player stay equal.
+3. Pair partnerships into doubles matches via `pairTeams` and minimize repeated opponents (`exposureCost`), then run opponent-swap passes while preserving every partnership.
+4. When `balanceByLevel` is enabled, exchange opponents between matches to balance team skill sums (1–10, default 5) without breaking partnerships or coverage.
+5. Pack court-limited rounds (`packMatches`), smooth idle runs (`orderRounds`), and if a shorter `bookedRounds` limit is given, `prioritizeBooking` / `repackBooking` (using `BigInt` masks for any roster size) balances appearances inside the booking without dropping any fixture from the full draw.
+6. Manual rest (`scheduleAfterRest`) pulls playable matches forward for one round and repacks remaining deferred fixtures cleanly with `packMatches` and `orderRounds`.
 
 Important implementation detail: because court count can truncate a logical round, players can receive byes even when the total player count is even.
 
@@ -69,6 +70,6 @@ Avoid or split groups when skill gaps are very large; Mexicano usually handles m
 
 ## Sources
 
-- App code: `src/tournament/scoring/americanoCore.ts`
+- App code: `src/lib/tournament/scoring/americanoCore.ts`
 - PadelFast Americano: https://www.padelfast.com/formats/americano
 - PadelFast Round Robin: https://www.padelfast.com/formats/roundrobin

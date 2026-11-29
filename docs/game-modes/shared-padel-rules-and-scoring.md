@@ -18,31 +18,31 @@ Core assumptions for every mode:
 
 ## App Scoring Modes
 
-Configured in `src/components/tournament/TournamentConfig.tsx`.
+Configured in `src/lib/components/tournament/TournamentConfig.svelte` and `src/routes/tournament/division/+page.svelte`.
 
 | Mode         | App meaning                                                                             | Default preset |
 | ------------ | --------------------------------------------------------------------------------------- | -------------- |
 | Total Points | Play a fixed total number of rally points. Both teams' scores should sum to the target. | 24             |
-| Race To      | First team to reach the target wins.                                                    | 14             |
+| Race To      | First team to reach the target wins (adjustable by 1 up to 64, including Race to 21).   | 14             |
 | Timed        | Play for a fixed number of minutes, then record the score.                              | 11 minutes     |
 
-The app records scores as integers. Standard padel game scoring like 15, 30, 40 is therefore represented only indirectly unless a bracket match is manually scored as games or sets.
+The app records scores as integers between `0` and `999` (`MAX_SCORE_VALUE = 999` in `scoreValidation.ts`). Standard padel game scoring like 15, 30, 40 is therefore represented only indirectly unless a bracket match is manually scored as games or sets.
 
 ## Leaderboard Updates
 
-Implemented in `src/tournament/scoring/playerStats.ts`.
+Implemented in `src/lib/tournament/scoring/playerStats.ts`.
 
-For non-playoff round modes:
+For non-playoff round modes (skipping matches where `score1 == null || score2 == null`):
 
 - Each player receives their team's scored points as `points`.
 - Each player receives the opponent team's score as `pointsLost`.
 - `played` increments by one per match.
 - Wins, losses, and draws are counted from the recorded score.
 - Match points are also tracked: win = 3, draw = 1, loss = 0.
-- In doubles mixer modes, each player records the partner they played with in `playedWith`.
+- In doubles mixer modes, each player records the partner they played with in `playedWith` and opponents in `playedAgainst`.
 - Bye players receive an incremented `byeCount`.
 
-Default leaderboard sorting uses total points, then wins. Division playoff qualification sorts by match points, then the configured tiebreaker.
+Social formats (`americano`, `mexicano`, `team`, `teamMexicano`) support `points`, `avgPoints`, `wins`, `winRatio`, and `pointRatio` (exact cross-multiplication for ratios), breaking ties by points, wins, draws, and fewer points conceded, with shared ranks for exact ties and entrants with match results ranked ahead of those with none. Division playoff qualification sorts by match points, then the configured tiebreaker (`difference`, `most_won`, `shared`). Player score reporting (`playerReports.ts`) is enabled by default and can be turned off via `allowPlayerReports: false`.
 
 ## Practical Event Rules
 
