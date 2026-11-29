@@ -1,7 +1,7 @@
 {
   "name": "Padel Companion",
   "short_name": "Padel Companion",
-  "description": "Run Americano, Mexicano, bracket, division, and Winners Court padel tournaments in your browser.",
+  "description": "Free padel tournament generator for Americano, Mexicano, Winners Court, Division, and Knockout Bracket formats with live QR scoreboards and offline browser support.",
   "start_url": "/tournament/generator/",
   "scope": "/",
   "display": "standalone",
@@ -9,18 +9,19 @@
   "theme_color": "#f8f7f2",
   "lang": "en",
   "orientation": "portrait",
+  "categories": ["sports", "utilities"],
   "icons": [
     {
       "src": "/assets/app-icon.jpeg",
       "sizes": "192x192",
       "type": "image/jpeg",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/assets/app-icon.jpeg",
       "sizes": "512x512",
       "type": "image/jpeg",
-      "purpose": "any"
+      "purpose": "maskable"
     }
   ]
 }
