@@ -133,6 +133,41 @@ describe('mobile flow regressions', () => {
 	});
 });
 
+it.each(['americano', 'mexicano'])(
+	'names the %s leaders in new and previously saved history',
+	async (format) => {
+		const { getHistory, saveToHistory } = await import('../history/repository');
+		const data = {
+			format,
+			players: [],
+			schedule: [],
+			hideLeaderboard: true,
+			leaderboard: [
+				{ id: '1', name: 'Bo', played: 3, points: 36, pointsLost: 36, wins: 1, draws: 0 },
+				{ id: '2', name: 'Ada', played: 3, points: 36, pointsLost: 36, wins: 1, draws: 1 }
+			]
+		} as unknown as TournamentState;
+		const storage = new Map<string, string>();
+		vi.stubGlobal('localStorage', {
+			getItem: (key: string) => storage.get(key) ?? null,
+			setItem: (key: string, value: string) => storage.set(key, value)
+		});
+		try {
+			expect(saveToHistory(data).summary.winner).toBe('Ada');
+			data.leaderboard[0].draws = 1;
+			const tied = saveToHistory(data);
+			expect(tied.summary.winner).toBe('Bo & Ada');
+			tied.summary.winner = 'Bo';
+			storage.set('padel_history_v1', JSON.stringify([tied]));
+			expect(getHistory()[0].summary.winner).toBe('Bo & Ada');
+			data.leaderboard = [{ id: '1', name: 'Bo', played: 0 }];
+			expect(saveToHistory(data).summary.winner).toBe('No winner');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	}
+);
+
 it('uses the division standings for new and previously saved history', async () => {
 	const { saveToHistory, getHistory } = await import('../history/repository');
 	const storage = new Map<string, string>();

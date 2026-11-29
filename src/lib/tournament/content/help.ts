@@ -37,6 +37,9 @@ A skill-based court promotion system where winners move up and losers move down.
   `.trim()
 };
 
+const individualStandingsRule =
+	'The player with the most points wins by default. Ties go to the player with more wins, then more draws, then fewer points conceded. Players still tied share the place.';
+
 export const HELP_AMERICANO = {
 	title: 'Americano Format',
 	content: `
@@ -47,7 +50,7 @@ A round-robin format where everyone plays WITH every other player at least once.
 • Partners rotate each round
 • Fixed schedule generated upfront
 • Individual points accumulate
-• Highest total wins
+• ${individualStandingsRule}
 
 **✅ Pros:**
 • Fair - everyone plays together
@@ -77,7 +80,7 @@ Dynamic doubles based on the current standings and previous matchups.
 • Players with fewer matches get priority for available places
 • Your pairing pattern determines how players are teamed up
 • Creates balanced teams each round
-• Highest total points wins
+• ${individualStandingsRule}
 
 **✅ Pros:**
 • Self-balancing teams

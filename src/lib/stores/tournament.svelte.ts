@@ -4,7 +4,8 @@ import { StorageService } from '$lib/shared/storage';
 import { generateMexicanoNextRound, generateTeamMexicanoNextRound } from '$lib/tournament/scoring';
 import {
 	calculateUpdatedLeaderboard,
-	sortLeaderboard,
+	rankedStandings,
+	usesIndividualStandings,
 	type LeaderboardPlayer
 } from '$lib/tournament/scoring/playerStats';
 import { scheduleAfterRest } from '$lib/tournament/scoring/manualRest';
@@ -233,7 +234,7 @@ const DEFAULT_STATE: TournamentState = {
 	}
 };
 
-function buildInitialLeaderboard(players: Player[]): LeaderboardPlayer[] {
+function buildInitialLeaderboard(players: Player[], format: string): LeaderboardPlayer[] {
 	return players.map((player, index) => ({
 		id: player.id,
 		name: player.name,
@@ -249,30 +250,32 @@ function buildInitialLeaderboard(players: Player[]): LeaderboardPlayer[] {
 		byeCount: 0,
 		playedWith: [],
 		playedAgainst: [],
-		previousRank: index + 1
+		previousRank: usesIndividualStandings(format) ? 1 : index + 1
 	}));
+}
+
+type RankingSettings = Pick<TournamentState, 'format' | 'rankingCriteria' | 'tiebreaker'>;
+
+function withPreviousRanks(
+	leaderboard: LeaderboardPlayer[],
+	{ format, rankingCriteria, tiebreaker }: RankingSettings
+) {
+	const standings = rankedStandings({ leaderboard, format, rankingCriteria, tiebreaker });
+	const ranks = new Map(standings.map((player) => [player.id, player.currentRank]));
+	return leaderboard.map((player) => ({ ...player, previousRank: ranks.get(player.id) }));
 }
 
 function recalculateLeaderboard(
 	players: Player[],
 	completedRounds: Round[],
-	rankingCriteria: TournamentState['rankingCriteria']
+	settings: RankingSettings
 ): LeaderboardPlayer[] {
-	let leaderboard = buildInitialLeaderboard(players);
+	let leaderboard = buildInitialLeaderboard(players, settings.format);
 	const leagueRounds = completedRounds.filter((r) => !r.name);
 
 	leagueRounds.forEach((round) => {
-		const sortedCurrent = sortLeaderboard(leaderboard, rankingCriteria);
-		const currentRankMap = new Map<string | number, number>();
-		sortedCurrent.forEach((player, idx) => currentRankMap.set(player.id, idx + 1));
-
-		const leaderboardWithPrevRanks = leaderboard.map((player) => ({
-			...player,
-			previousRank: currentRankMap.get(player.id) ?? player.previousRank
-		}));
-
 		leaderboard = calculateUpdatedLeaderboard(
-			leaderboardWithPrevRanks,
+			withPreviousRanks(leaderboard, settings),
 			round.matches,
 			round.byes || []
 		);
@@ -484,7 +487,7 @@ class TournamentStore {
 		}
 		this.state.players.push(player);
 		this.state.leaderboard.push({
-			...buildInitialLeaderboard([player])[0],
+			...buildInitialLeaderboard([player], this.state.format)[0],
 			previousRank: this.state.leaderboard.length + 1
 		});
 		this.save();
@@ -622,9 +625,7 @@ class TournamentStore {
 		const errors = validateRoundScores(currentRound, this.state);
 		if (errors.length) return { ok: false as const, errors };
 
-		const sorted = sortLeaderboard(this.state.leaderboard, this.state.rankingCriteria);
-		const ranks = new Map(sorted.map((player, index) => [player.id, index + 1]));
-		const previous = this.state.leaderboard.map((p) => ({ ...p, previousRank: ranks.get(p.id) }));
+		const previous = withPreviousRanks(this.state.leaderboard, this.state);
 		const leaderboard = currentRound.name
 			? previous
 			: calculateUpdatedLeaderboard(previous, currentRound.matches, currentRound.byes);
@@ -804,11 +805,7 @@ class TournamentStore {
 		};
 
 		const completedRounds = newSchedule.slice(0, roundIndex).filter((round) => round.completed);
-		const recalculated = recalculateLeaderboard(
-			this.state.players,
-			completedRounds,
-			this.state.rankingCriteria
-		);
+		const recalculated = recalculateLeaderboard(this.state.players, completedRounds, this.state);
 
 		this.state.schedule = newSchedule;
 		this.state.currentRound = roundIndex;

@@ -47,7 +47,8 @@ Americano uses individual accumulated scoring:
 - A player's team score is added to that player's total points.
 - The opponent score is added to `pointsLost`.
 - Wins, losses, and draws are tracked from the recorded score.
-- Default sorting is total points, then wins.
+- By default, total points decide the standings. If points are equal, compare wins, then draws, then fewest points conceded. Players still tied share the place.
+- If the organizer selects a different ranking criterion, compare that first, then apply the same sequence.
 
 Example with total points to 24:
 

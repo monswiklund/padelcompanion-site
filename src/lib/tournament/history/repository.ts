@@ -4,7 +4,13 @@
  */
 
 import { StorageService } from '$lib/shared/storage';
-import { rankDivisionTeams, sortLeaderboard } from '../scoring/playerStats';
+import {
+	hasMatchResult,
+	rankDivisionTeams,
+	rankedStandings,
+	sortLeaderboard,
+	usesIndividualStandings
+} from '../scoring/playerStats';
 import { hasPlayoffWinner, hasValidPlayoffSources } from '../scoring/playoffGenerator';
 import type { TournamentState } from '../core/state';
 
@@ -29,6 +35,19 @@ export interface HistoryItem {
 }
 
 function getHistoryWinner(state: TournamentState): string {
+	if (usesIndividualStandings(state.format)) {
+		const standings = rankedStandings({
+			format: state.format,
+			leaderboard: state.leaderboard,
+			rankingCriteria: state.rankingCriteria
+		});
+		return (
+			standings
+				.filter((p) => p.currentRank === 1 && hasMatchResult(p))
+				.map((p) => p.name)
+				.join(' & ') || 'No winner'
+		);
+	}
 	if (state.format === 'division') {
 		const leaders = rankDivisionTeams(state.leaderboard, state.tiebreaker).filter(
 			(team) => team.currentRank === 1
@@ -85,7 +104,8 @@ function getHistoryWinner(state: TournamentState): string {
 export function getHistory(): HistoryItem[] {
 	const history = StorageService.getItem<HistoryItem[]>(HISTORY_KEY, []) || [];
 	return history.map((item) =>
-		item.data?.format === 'division' && Array.isArray(item.data.leaderboard)
+		(item.data?.format === 'division' || usesIndividualStandings(item.data?.format)) &&
+		Array.isArray(item.data.leaderboard)
 			? { ...item, summary: { ...item.summary, winner: getHistoryWinner(item.data) } }
 			: item
 	);

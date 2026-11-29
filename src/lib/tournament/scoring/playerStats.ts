@@ -148,7 +148,12 @@ export function rankDivisionTeams<T extends DivisionScore & { division?: string 
 /**
  * Sorts leaderboard based on points, wins, and other criteria.
  */
-type Standing = DivisionScore & { id: string | number; played?: number; division?: string };
+type Standing = DivisionScore & {
+	id: string | number;
+	played?: number;
+	draws?: number;
+	division?: string;
+};
 export const rankingLabels = {
 	points: 'Points',
 	wins: 'Wins',
@@ -188,6 +193,34 @@ export function sortLeaderboard<T extends Standing>(
 	});
 }
 
+export function hasMatchResult(player: Standing) {
+	return Boolean(
+		player.played || player.points || player.pointsLost || player.wins || player.draws
+	);
+}
+
+export function usesIndividualStandings(format: string | undefined) {
+	return format === 'americano' || format === 'mexicano';
+}
+
+function rankIndividualPlayers<T extends Standing>(players: T[], criteria = 'points') {
+	function compare(a: T, b: T) {
+		return (
+			Number(hasMatchResult(b)) - Number(hasMatchResult(a)) ||
+			rankingValue(b, criteria) - rankingValue(a, criteria) ||
+			(b.points ?? 0) - (a.points ?? 0) ||
+			(b.wins ?? 0) - (a.wins ?? 0) ||
+			(b.draws ?? 0) - (a.draws ?? 0) ||
+			(a.pointsLost ?? 0) - (b.pointsLost ?? 0)
+		);
+	}
+	let rank = 0;
+	return [...players].sort(compare).map((player, i, sorted) => {
+		if (i === 0 || compare(sorted[i - 1], player) !== 0) rank = i + 1;
+		return { ...player, currentRank: rank };
+	});
+}
+
 export function rankedStandings<T extends Standing>(state: {
 	leaderboard: T[];
 	format: string;
@@ -198,10 +231,12 @@ export function rankedStandings<T extends Standing>(state: {
 	const rows =
 		state.format === 'division'
 			? rankDivisionTeams(state.leaderboard, state.tiebreaker)
-			: sortLeaderboard(state.leaderboard, state.rankingCriteria).map((player, i) => ({
-					...player,
-					currentRank: i + 1
-				}));
+			: usesIndividualStandings(state.format)
+				? rankIndividualPlayers(state.leaderboard, state.rankingCriteria)
+				: sortLeaderboard(state.leaderboard, state.rankingCriteria).map((player, i) => ({
+						...player,
+						currentRank: i + 1
+					}));
 	if (state.hideLeaderboard) rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 	if (state.format === 'division')
 		rows.sort((a, b) => (a.division || 'A').localeCompare(b.division || 'A'));

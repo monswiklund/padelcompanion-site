@@ -3,7 +3,7 @@ import { createId } from '$lib/shared/utils';
 import { tournament } from '$lib/stores/tournament.svelte';
 import { showToast } from '$lib/shared/utils';
 import { showConfirmModal, showCountdown } from '../../core/modals';
-import { rankedStandings } from '../../scoring/playerStats';
+import { rankedStandings, usesIndividualStandings } from '../../scoring/playerStats';
 import { saveToHistory } from '../../history/repository';
 import { generateMexicanoFirstRound, generateTeamMexicanoFirstRound } from '../../scoring';
 
@@ -68,7 +68,7 @@ export async function generateSchedule(): Promise<any> {
 			byeCount: 0,
 			playedWith: [],
 			playedAgainst: [],
-			previousRank: index + 1
+			previousRank: usesIndividualStandings(state.format) ? 1 : index + 1
 		}))
 	);
 

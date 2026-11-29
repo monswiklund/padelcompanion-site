@@ -76,6 +76,8 @@ Configured in `TournamentConfig.tsx`:
 Mexicano uses individual accumulated points:
 
 - Each player receives the points scored by their team.
+- Total points decide the standings by default. If players have equal points, compare wins, then draws, then fewest points conceded. Players still tied share the place.
+- If the organizer selects a different ranking criterion, compare that first, then apply the same sequence.
 - The live leaderboard controls future pairings.
 - Byes increase `byeCount`, which helps prioritize those players next round.
 

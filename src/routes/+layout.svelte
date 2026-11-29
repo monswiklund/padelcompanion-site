@@ -111,14 +111,14 @@
 							<div
 								class="custom-scrollbar mb-6 max-h-[460px] overflow-y-auto border-y border-border"
 							>
-								{#each modal.standings as player, index}
+								{#each modal.standings as player}
 									<div
-										class="grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 border-b border-border p-3 last:border-b-0 {index <
+										class="grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 border-b border-border p-3 last:border-b-0 {player.currentRank <=
 										3
 											? 'bg-warning/15'
 											: ''}"
 									>
-										<div class="data-value text-center text-lg font-bold">{index + 1}</div>
+										<div class="data-value text-center text-lg font-bold">{player.currentRank}</div>
 										<div class="font-display text-xl font-bold text-foreground">
 											{player.name}
 										</div>

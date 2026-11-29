@@ -14,7 +14,7 @@ export interface ModalState {
 	onConfirm?: (value?: any) => void;
 	onSecondary?: () => void;
 	onDismiss?: () => void;
-	standings?: Array<{ name: string; points: number; played: number }>;
+	standings?: Standing[];
 }
 
 export const activeModal = writable<ModalState | null>(null);
@@ -96,6 +96,7 @@ export function showInfoModal(title: string, htmlContent: string): void {
 }
 
 interface Standing {
+	currentRank: number;
 	name: string;
 	points: number;
 	played: number;

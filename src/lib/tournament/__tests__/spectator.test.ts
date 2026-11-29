@@ -22,6 +22,33 @@ describe('shared tournament views', () => {
 		expect(rows.map((p) => p.id).join('')).toBe(order);
 		expect(rows.map((p) => p.currentRank)).toEqual([1, 2, 3, 4]);
 	});
+	it.each(['americano', 'mexicano'])(
+		'breaks %s point ties by wins, draws and points conceded, then shares the place',
+		(format) => {
+			const scores = [
+				{ id: 'fewer wins', wins: 1, draws: 3, pointsLost: 48 },
+				{ id: 'fewer draws', wins: 2, draws: 0, pointsLost: 49 },
+				{ id: 'more conceded', wins: 2, draws: 1, pointsLost: 51 },
+				{ id: 'Bo', wins: 2, draws: 1, pointsLost: 50 },
+				{ id: 'Ada', wins: 2, draws: 1, pointsLost: 50 }
+			].map((p) => ({ ...p, points: 60, played: 5 }));
+			for (const leaderboard of [scores, [...scores].reverse()]) {
+				const rows = rankedStandings({ leaderboard, format });
+				expect(rows.map((p) => p.currentRank)).toEqual([1, 1, 3, 4, 5]);
+				expect(
+					rows
+						.slice(0, 2)
+						.map((p) => p.id)
+						.sort()
+				).toEqual(['Ada', 'Bo']);
+				expect(rows.slice(2).map((p) => p.id)).toEqual([
+					'more conceded',
+					'fewer draws',
+					'fewer wins'
+				]);
+			}
+		}
+	);
 	it('preserves shared ranks separately within each division', () => {
 		const rows = rankedStandings({
 			leaderboard: leaderboard.map((p, i) => ({
