@@ -227,7 +227,7 @@ it('recovers the matching legacy session even if the name and active link belong
 		getItem: () => JSON.stringify({ Cup: wrong, __active: wrong, 'Previous name': right })
 	});
 	const fetch = vi.fn(async (url: string) => {
-		const session = url.endsWith('FIRST') ? right : wrong;
+		const session = url.split('?')[0].endsWith('FIRST') ? right : wrong;
 		return Response.json({
 			id: session.id,
 			snapshot: { state: { sessionStartedAt: session === right ? 10 : 20 } }

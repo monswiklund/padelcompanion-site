@@ -351,17 +351,13 @@
 							>!</span
 						>
 						<p>
-							{playerCount}
-							{playerCount === 1 ? unitSingular : unitPlural} isn’t enough for {config.courts} full
-							{config.courts === 1 ? 'court' : 'courts'} ({playerCount}/{neededForCourts} needed) —
 							{#if maxPlayableCourts > 0}
-								{maxPlayableCourts}
-								{maxPlayableCourts === 1 ? 'court' : 'courts'} will be active{#if restingPerRound > 0},
-									with {restingPerRound}
-									{restingPerRound === 1 ? unitSingular : unitPlural} sitting out per round, rotated
-									fairly by the algorithm{/if}.
+								With {playerCount}
+								{unitPlural}, you can use up to {maxPlayableCourts} of the
+								{config.courts} selected courts at once.
 							{:else}
-								add at least {perCourt} {unitPlural} to fill 1 court.
+								Add {perCourt - playerCount} more
+								{perCourt - playerCount === 1 ? unitSingular : unitPlural} to fill one court.
 							{/if}
 						</p>
 					</div>
@@ -376,11 +372,11 @@
 							>!</span
 						>
 						<p>
-							{activeCourtsWhenStarting * perCourt} of {playerCount}
-							{unitPlural} play each round on {activeCourtsWhenStarting}
-							{activeCourtsWhenStarting === 1 ? 'court' : 'courts'}; {restingPerRound}
-							{restingPerRound === 1 ? unitSingular : unitPlural} will sit out per round, rotated
-							fairly by our algorithm to balance everyone’s playing time.
+							Up to {activeCourtsWhenStarting * perCourt} of {playerCount}
+							{unitPlural} can play at once on {activeCourtsWhenStarting}
+							{activeCourtsWhenStarting === 1 ? 'court' : 'courts'}. At least {restingPerRound}
+							{restingPerRound === 1 ? unitSingular + ' rests' : unitPlural + ' rest'}
+							each round.
 						</p>
 					</div>
 				{:else}
@@ -394,9 +390,9 @@
 							>!</span
 						>
 						<p>
-							Exact fit: all {playerCount}
-							{unitPlural} play every round across {config.courts}
-							{config.courts === 1 ? 'court' : 'courts'} with no sit-outs.
+							All {playerCount}
+							{unitPlural} can play at once on {config.courts}
+							{config.courts === 1 ? 'court' : 'courts'}.
 						</p>
 					</div>
 				{/if}

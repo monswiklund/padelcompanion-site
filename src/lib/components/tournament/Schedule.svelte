@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Icons from '$lib/components/Icons.svelte';
 	import FullScheduleModal from './FullScheduleModal.svelte';
-	import { tournament } from '$lib/stores/tournament.svelte';
+	import { tournament, type Match } from '$lib/stores/tournament.svelte';
 	import { showConfirmModal } from '$lib/tournament/core/modals';
 	import { showToast, cn } from '$lib/shared/utils';
 	import { showRoundReady } from '$lib/tournament/ui/setup/scheduleGeneration';
@@ -48,7 +48,7 @@
 	let isFullScheduleOpen = $state(false);
 	let selectedRoundIdx = $state(0);
 	let lastScheduleLength = 0;
-	let editingMatchKey = $state<string | null>(null);
+	let scoreEdit = $state<{ key: string; match: Match; sourceMatch: Match } | null>(null);
 	let restError = $state('');
 	let advancing = $state(false);
 	let roundHeading = $state<HTMLHeadingElement>();
@@ -65,12 +65,16 @@
 		if (len === 0) {
 			lastScheduleLength = 0;
 			selectedRoundIdx = 0;
-			editingMatchKey = null;
+			scoreEdit = null;
 			return;
 		}
 		if (len !== lastScheduleLength || selectedRoundIdx >= len) {
 			selectedRoundIdx = len - 1;
-			editingMatchKey = null;
+			scoreEdit = null;
+		}
+		const sourceMatch = scoreEdit?.sourceMatch;
+		if (sourceMatch && !schedule.some((round) => round.matches.includes(sourceMatch))) {
+			scoreEdit = null;
 		}
 		lastScheduleLength = len;
 	});
@@ -96,7 +100,8 @@
 		qualifierChoices = [];
 		const targetRound = schedule[rIdx];
 		if (!targetRound?.matches[mIdx]) return;
-		const match = { ...targetRound.matches[mIdx] };
+		const key = `round-${rIdx}-match-${mIdx}`;
+		const match = { ...(scoreEdit?.key === key ? scoreEdit.match : targetRound.matches[mIdx]) };
 
 		if (val == null) {
 			if (ts.scoringMode === 'total') {
@@ -126,7 +131,7 @@
 		}
 
 		if (targetRound.completed && supportsInPlaceEdit) {
-			tournament.editMatchScoreInPlace(rIdx, mIdx, match);
+			scoreEdit = { key, match, sourceMatch: targetRound.matches[mIdx] };
 		} else {
 			tournament.updateMatchScore(rIdx, mIdx, match);
 		}
@@ -136,7 +141,8 @@
 		if (ts.scoringMode !== 'race') return;
 		const score = parseScoreInput(rawValue, scoreLimit);
 		if (score == null || score >= ts.pointsPerMatch) return;
-		const match = schedule[rIdx]?.matches[mIdx];
+		const key = `round-${rIdx}-match-${mIdx}`;
+		const match = scoreEdit?.key === key ? scoreEdit.match : schedule[rIdx]?.matches[mIdx];
 		if (!match) return;
 		const otherScore = team === 1 ? match.score2 : match.score1;
 		if (otherScore == null) {
@@ -227,7 +233,8 @@
 
 		if (supportsInPlaceEdit) {
 			tournament.editRound(rIdx, mIdx, { keepLaterRounds: true });
-			editingMatchKey = key;
+			const sourceMatch = schedule[rIdx].matches[mIdx];
+			scoreEdit = { key, match: { ...sourceMatch }, sourceMatch };
 			showToast(`Editing Round ${rIdx + 1}, Match ${mIdx + 1}`, 'info');
 			return;
 		}
@@ -253,9 +260,9 @@
 
 	function finishInPlaceEdit(rIdx: number, mIdx: number) {
 		const round = schedule[rIdx];
-		const match = round?.matches[mIdx];
+		const match = scoreEdit?.match;
 		if (!round || !match) {
-			editingMatchKey = null;
+			scoreEdit = null;
 			return;
 		}
 		const issue = validateMatchScore(match, {
@@ -271,8 +278,9 @@
 			);
 			return;
 		}
+		tournament.editMatchScoreInPlace(rIdx, mIdx, match);
 		invalidMatch = '';
-		editingMatchKey = null;
+		scoreEdit = null;
 		showToast(`Round ${rIdx + 1} score updated`, 'success');
 	}
 
@@ -337,7 +345,7 @@
 				aria-current={isActiveRound ? 'step' : undefined}
 				onclick={() => {
 					selectedRoundIdx = idx;
-					editingMatchKey = null;
+					scoreEdit = null;
 				}}
 				class={cn(
 					'flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold tracking-normal transition-all duration-200',
@@ -493,13 +501,17 @@
 			{/if}
 			<!-- Active Matches Display (Television Scoreboard Grid) -->
 			<div class="match-grid grid items-start gap-4">
-				{#each round.matches as match, mIdx (`${idx}-${match.court}-${mIdx}`)}
+				{#each round.matches as savedMatch, mIdx (`${idx}-${savedMatch.court}-${mIdx}`)}
 					{@const matchKey = `round-${idx}-match-${mIdx}`}
 					{@const isSelectedMatch = ts.ui.selectedMatchId === matchKey}
+					{@const isInPlaceEditing =
+						!ts.completedAt &&
+						Boolean(round.completed) &&
+						supportsInPlaceEdit &&
+						scoreEdit?.key === matchKey}
+					{@const match = isInPlaceEditing && scoreEdit ? scoreEdit.match : savedMatch}
 					{@const matchDivision =
 						format === 'division' ? (match.team1[0] as any)?.division || 'A' : null}
-					{@const isInPlaceEditing =
-						Boolean(round.completed) && supportsInPlaceEdit && editingMatchKey === matchKey}
 					{@const editable = (!round.completed || isInPlaceEditing) && !ts.completedAt}
 					{@const issue = validateMatchScore(match, scoring)}
 					{@const isReportedLive = Boolean(reportedMatches[matchKey])}

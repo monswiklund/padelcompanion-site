@@ -110,6 +110,7 @@ export interface TournamentSnapshot {
 	completedAt?: number | null;
 	leaderboard?: Player[];
 	allRounds?: Round[] | null;
+	originalAllRounds?: Round[] | null;
 	timer?: TimerState;
 	bracket?: Record<string, unknown> | null;
 	winnersCourt?: Record<string, unknown> | null;

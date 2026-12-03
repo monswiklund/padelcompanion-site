@@ -1,3 +1,4 @@
+import { compactRoundByes } from './roundByes';
 import type { ScoreReport } from '../scoring/playerReports';
 import { normalizeTournamentState } from '../core/normalization';
 import {
@@ -9,6 +10,9 @@ import {
 import type { TournamentState } from '../core/state';
 
 const DEFAULT_API_BASE = '/api';
+const SNAPSHOT_COMPRESSION_THRESHOLD = 65_536;
+// Keep ordinary snapshot shapes. Compact only exceptionally large repeated rest lists.
+const SNAPSHOT_BYE_COMPACTION_THRESHOLD = 262_144;
 
 export interface TournamentSessionResponse {
 	id: string;
@@ -47,6 +51,40 @@ class SyncRequestError extends Error {
 		message: string
 	) {
 		super(message);
+	}
+}
+
+async function snapshotBody(state: TournamentState): Promise<{
+	body: string | ArrayBuffer;
+	headers?: Record<string, string>;
+}> {
+	let byeEntries = 0;
+	for (const rounds of [state.schedule, state.allRounds, state.originalAllRounds]) {
+		if (Array.isArray(rounds)) {
+			for (const round of rounds) byeEntries += round.byes?.length ?? 0;
+		}
+	}
+	const source = byeEntries >= SNAPSHOT_BYE_COMPACTION_THRESHOLD ? compactRoundByes(state) : state;
+	const snapshot = createTournamentSnapshot(source, { shared: true });
+	const headers: Record<string, string> = {};
+	if (source !== state) headers['X-Compact-Byes'] = '1';
+	const body = JSON.stringify({ snapshot });
+	const blob = new Blob([body]);
+	// Older browsers retain the existing JSON transport when compression is unavailable.
+	if (blob.size < SNAPSHOT_COMPRESSION_THRESHOLD || typeof CompressionStream === 'undefined')
+		return { body, headers };
+	try {
+		const compressed = blob.stream().pipeThrough(new CompressionStream('gzip'));
+		return {
+			body: await new Response(compressed).arrayBuffer(),
+			headers: { ...headers, 'Content-Encoding': 'gzip' }
+		};
+	} catch (error) {
+		console.warn('[CloudService] Could not compress tournament snapshot. Sending JSON.', {
+			bytes: blob.size,
+			error
+		});
+		return { body, headers };
 	}
 }
 
@@ -97,7 +135,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 				? 'Tournament code not found.'
 				: response.status === 403
 					? 'This tournament cannot be updated from this device.'
-					: 'Tournament sync failed. Please try again.';
+					: response.status === 413
+						? 'This tournament is too large to sync. You can continue playing on this device.'
+						: 'Tournament sync failed. Please try again.';
 		throw new SyncRequestError(response.status, message);
 	}
 
@@ -128,10 +168,9 @@ export const CloudService = {
 	},
 
 	async createSession(state: TournamentState): Promise<TournamentSessionSummary> {
-		const snapshot = createTournamentSnapshot(state, { shared: true });
 		const response = await request<TournamentSessionResponse>('/tournament-sessions', {
 			method: 'POST',
-			body: JSON.stringify({ snapshot })
+			...(await snapshotBody(state))
 		});
 
 		return {
@@ -147,15 +186,16 @@ export const CloudService = {
 		editToken: string,
 		state: TournamentState
 	): Promise<TournamentSessionSummary> {
-		const snapshot = createTournamentSnapshot(state, { shared: true });
+		const payload = await snapshotBody(state);
 		const response = await request<TournamentSessionResponse>(
 			`/tournament-sessions/${encodeURIComponent(sessionId)}/snapshot`,
 			{
 				method: 'PUT',
+				...payload,
 				headers: {
+					...payload.headers,
 					'X-Session-Token': editToken
-				},
-				body: JSON.stringify({ snapshot })
+				}
 			}
 		);
 
@@ -174,7 +214,7 @@ export const CloudService = {
 	): Promise<boolean> {
 		try {
 			const session = await request<TournamentSessionResponse>(
-				`/tournament-sessions/${encodeURIComponent(shareCode)}`
+				`/tournament-sessions/${encodeURIComponent(shareCode)}?compactByes=1`
 			);
 			return session.id === sessionId && session.snapshot?.state?.sessionStartedAt === startedAt;
 		} catch (error) {
@@ -196,7 +236,7 @@ export const CloudService = {
 
 	async getSession(shareCode: string): Promise<TournamentSnapshot> {
 		const response = await request<TournamentSessionResponse>(
-			`/tournament-sessions/${encodeURIComponent(shareCode)}`
+			`/tournament-sessions/${encodeURIComponent(shareCode)}?compactByes=1`
 		);
 		return parseTournamentSnapshot(response.snapshot);
 	}

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	generateWinnersCourt,
 	recordCourtResult,
@@ -6,7 +6,7 @@ import {
 	advanceRound
 } from '../winnersCourt/winnersCourtCore';
 import { generateDivisionSchedule, divisionRosterError } from '../scoring/divisionGenerator';
-import { generateTeamSchedule } from '../scoring/americanoCore';
+import { generateAmericanoSchedule, generateTeamSchedule } from '../scoring/americanoCore';
 import { scheduleAfterRest } from '../scoring/manualRest';
 import type { Round } from '$lib/stores/tournament.svelte';
 
@@ -97,6 +97,81 @@ it('defers all fixtures involving a resting team without dropping or repeating a
 			players.map((p) => p.id)
 		)
 	).toBeNull();
+});
+
+it.each([
+	['Team Americano', 5, generateTeamSchedule],
+	['Americano', 9, generateAmericanoSchedule]
+] as const)('fills both courts after a manual rest in %s', (_, count, generate) => {
+	const players = roster(count);
+	const schedule = generate({ players, courts: 2 }) as Round[];
+	const revised = scheduleAfterRest(schedule, 1, players, 2, ['1'])!;
+	const fixtures = (rounds: Round[]) =>
+		rounds
+			.flatMap((round) =>
+				round.matches.map((match) =>
+					[match.team1, match.team2]
+						.map((team) =>
+							team
+								.map((player) => player.id)
+								.sort()
+								.join(',')
+						)
+						.sort()
+						.join('/')
+				)
+			)
+			.sort();
+
+	expect(revised[0]).toBe(schedule[0]);
+	expect(revised[1].matches).toHaveLength(2);
+	expect(revised[1].byes?.map((player) => player.id)).toEqual(['1']);
+	expect(revised).toHaveLength(schedule.length);
+	expect(fixtures(revised)).toEqual(fixtures(schedule));
+	for (const round of revised) {
+		const playing = round.matches.flatMap((match) =>
+			[...match.team1, ...match.team2].map((player) => player.id)
+		);
+		expect(new Set(playing).size).toBe(playing.length);
+	}
+});
+
+it('bounds manual-rest search and preserves fixtures when a shared player prevents fuller rounds', () => {
+	const players = roster(32);
+	const rounds: Round[] = [];
+	for (let first = 2; first < players.length; first++) {
+		for (let second = first + 1; second < players.length; second++) {
+			rounds.push({
+				number: rounds.length + 1,
+				matches: [
+					{ court: 1, team1: players.slice(0, 2), team2: [players[first], players[second]] }
+				],
+				byes: players.filter(
+					(player) => !['0', '1', String(first), String(second)].includes(player.id)
+				)
+			});
+		}
+	}
+	const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		const revised = scheduleAfterRest(rounds, 0, players, 8, ['31'])!;
+		expect(revised[0].matches).toHaveLength(1);
+		expect(revised[0].byes?.some((player) => player.id === '31')).toBe(true);
+		expect(revised.flatMap((round) => round.matches)).toHaveLength(rounds.length);
+		expect(
+			new Set(
+				revised.flatMap((round) =>
+					round.matches.map((match) => match.team2.map((player) => player.id).join('/'))
+				)
+			).size
+		).toBe(rounds.length);
+		expect(warn).toHaveBeenCalledWith(
+			'Manual-rest court search reached its work limit',
+			expect.objectContaining({ courts: 8, scheduledMatches: 1 })
+		);
+	} finally {
+		warn.mockRestore();
+	}
 });
 
 it('rotates new Winners Court entrants alongside incumbents after a long session', () => {

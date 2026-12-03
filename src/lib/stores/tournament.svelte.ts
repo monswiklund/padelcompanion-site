@@ -10,7 +10,7 @@ import {
 	type LeaderboardPlayer
 } from '$lib/tournament/scoring/playerStats';
 import { scheduleAfterRest } from '$lib/tournament/scoring/manualRest';
-import { validateRoundScores } from '$lib/tournament/scoring/scoreValidation';
+import { validateMatchScore, validateRoundScores } from '$lib/tournament/scoring/scoreValidation';
 import {
 	generateNextDivisionPlayoffRound,
 	generateSemifinalRounds,
@@ -522,9 +522,7 @@ class TournamentStore {
 			hideLeaderboard: payload.hideLeaderboard ?? this.state.hideLeaderboard,
 			roundStartedAt: payload.roundStartedAt ?? Date.now(),
 			sessionStartedAt: payload.sessionStartedAt ?? Date.now(),
-			originalAllRounds: payload.allRounds
-				? JSON.parse(JSON.stringify(payload.allRounds))
-				: (payload.originalAllRounds ?? null),
+			originalAllRounds: payload.originalAllRounds ?? null,
 			ui: {
 				...this.state.ui,
 				...(isPlainObject(payload.ui) ? payload.ui : {}),
@@ -882,6 +880,13 @@ class TournamentStore {
 		if (this.state.completedAt) return;
 		const round = this.state.schedule[roundIndex];
 		if (!round || !round.matches?.[matchIndex]) return;
+		if (
+			validateMatchScore(nextMatch, {
+				...this.state,
+				requireWinner: round.name === 'Semifinal' || round.name === 'Final'
+			})
+		)
+			return;
 
 		this.snapshot();
 		const updatedMatches = round.matches.map((m, idx) => (idx === matchIndex ? nextMatch : m));
@@ -891,7 +896,7 @@ class TournamentStore {
 		);
 
 		const completedRounds = newSchedule.filter((r) => r.completed);
-		const recalculated = recalculateLeaderboard(this.state.players, completedRounds, this.state);
+		let recalculated = recalculateLeaderboard(this.state.players, completedRounds, this.state);
 
 		const isRoundValid = validateRoundScores(updatedRound, this.state).length === 0;
 		if (this.state.format === 'division' && isRoundValid) {
@@ -953,6 +958,17 @@ class TournamentStore {
 			}
 		}
 
+		if (newSchedule.length < this.state.schedule.length) {
+			const lastIndex = newSchedule.length - 1;
+			newSchedule[lastIndex] = { ...newSchedule[lastIndex], completed: false };
+			recalculated = recalculateLeaderboard(
+				this.state.players,
+				newSchedule.filter((round) => round.completed),
+				this.state
+			);
+			this.state.roundStartedAt = null;
+		}
+
 		this.state.schedule = newSchedule;
 		this.state.leaderboard = recalculated;
 		this.save();
@@ -974,9 +990,9 @@ class TournamentStore {
 		const leaderboard = currentRound.name
 			? previous
 			: calculateUpdatedLeaderboard(previous, currentRound.matches, currentRound.byes);
-		const durationSeconds = this.state.roundStartedAt
-			? Math.round((completedAt - this.state.roundStartedAt) / 1000)
-			: 0;
+		const durationSeconds =
+			currentRound.durationSeconds ??
+			(this.state.roundStartedAt ? Math.round((completedAt - this.state.roundStartedAt) / 1000) : 0);
 		return {
 			ok: true as const,
 			leaderboard,
@@ -988,6 +1004,11 @@ class TournamentStore {
 		if (this.state.completedAt) return 'This tournament has already finished.';
 		const completedAt = Date.now();
 		const { schedule, format } = this.state;
+		for (const completedRound of schedule) {
+			if (!completedRound.completed) continue;
+			const [error] = validateRoundScores(completedRound, this.state);
+			if (error) return `Check the scores for round ${completedRound.number}. ${error}.`;
+		}
 		const round = schedule.at(-1);
 		const hasScore = round?.matches.some((m) => m.score1 != null || m.score2 != null);
 		const result =

@@ -8,3 +8,4 @@ backend/.env.local
 backend/data/*.json
 !src/lib/tournament/scoring/playerReports.ts
 !src/lib/tournament/scoring/scoreValidation.ts
+!src/lib/tournament/sync/roundByes.ts
