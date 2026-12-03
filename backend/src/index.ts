@@ -1,4 +1,6 @@
 import './loadEnv.ts';
+import { gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { rateLimiter, stopRateLimiter } from './middleware/rateLimiter.ts';
 import {
@@ -13,6 +15,9 @@ import { parsePositiveInt } from './utils/pgConfig.ts';
 
 const PORT = parsePositiveInt(process.env.PORT, 8787);
 const DEFAULT_BODY_LIMIT = 1_048_576; // 1MB
+// Bound expansion separately while allowing large draws within the existing transport limit.
+const MAX_DECOMPRESSED_BODY_BYTES = 32 * 1_048_576;
+const decompressGzip = promisify(gunzip);
 
 class HttpError extends Error {
 	constructor(
@@ -53,7 +58,10 @@ function applyCorsHeaders(req: IncomingMessage, res: ServerResponse): void {
 	}
 
 	res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
-	res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Session-Token');
+	res.setHeader(
+		'Access-Control-Allow-Headers',
+		'Content-Type, Authorization, X-Session-Token, Content-Encoding, X-Compact-Byes'
+	);
 }
 
 function parseRequestUrl(rawUrl: string | undefined): URL {
@@ -156,7 +164,7 @@ export const requestHandler = async (req: IncomingMessage, res: ServerResponse) 
 		try {
 			// POST /api/tournament-sessions
 			if (path === '/api/tournament-sessions' && req.method === 'POST') {
-				const body = await readJsonBody(req);
+				const body = await readJsonBody(req, true);
 				const result = await handleCreateSession(req, res, body);
 				sendJson(res, result);
 				return;
@@ -177,7 +185,10 @@ export const requestHandler = async (req: IncomingMessage, res: ServerResponse) 
 			// GET /api/tournament-sessions/:code
 			const getMatch = path.match(/^\/api\/tournament-sessions\/([^/]+)$/);
 			if (getMatch && req.method === 'GET') {
-				const result = await handleGetSession(decodePathSegment(getMatch[1]));
+				const result = await handleGetSession(
+					decodePathSegment(getMatch[1]),
+					url.searchParams.get('compactByes') === '1'
+				);
 				if (!result) {
 					res.statusCode = 404;
 					sendJson(res, { error: 'Session not found' });
@@ -191,12 +202,13 @@ export const requestHandler = async (req: IncomingMessage, res: ServerResponse) 
 			const updateMatch = path.match(/^\/api\/tournament-sessions\/([^/]+)\/snapshot$/);
 			if (updateMatch && req.method === 'PUT') {
 				const token = extractSessionToken(req);
-				const body = await readJsonBody(req);
+				const body = await readJsonBody(req, true);
 				const result = await handleUpdateSession(
 					decodePathSegment(updateMatch[1]),
 					token,
 					body,
-					getClientIp(req)
+					getClientIp(req),
+					req.headers['x-compact-byes'] === '1'
 				);
 				res.statusCode = result.status;
 				sendJson(res, result.error ? { error: result.error } : result.data);
@@ -212,7 +224,12 @@ export const requestHandler = async (req: IncomingMessage, res: ServerResponse) 
 	});
 };
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readJsonBody(req: IncomingMessage, allowGzip = false): Promise<unknown> {
+	const encoding = req.headers['content-encoding']?.trim().toLowerCase() || 'identity';
+	if (encoding !== 'identity' && (encoding !== 'gzip' || !allowGzip)) {
+		req.resume();
+		throw new HttpError(415, 'Unsupported content encoding');
+	}
 	const limit = getBodyLimit();
 	return new Promise((resolve, reject) => {
 		const chunks: Buffer[] = [];
@@ -236,11 +253,26 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 
 		req.on('data', onData);
 
-		req.on('end', () => {
+		req.on('end', async () => {
 			if (settled) return;
 			settled = true;
+			let buffer: Buffer = Buffer.concat(chunks);
+			if (encoding === 'gzip') {
+				try {
+					buffer = await decompressGzip(buffer, { maxOutputLength: MAX_DECOMPRESSED_BODY_BYTES });
+				} catch (error) {
+					const tooLarge = (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE';
+					reject(
+						new HttpError(
+							tooLarge ? 413 : 400,
+							tooLarge ? 'Payload too large' : 'Invalid gzip request body'
+						)
+					);
+					return;
+				}
+			}
 			try {
-				const raw = Buffer.concat(chunks).toString('utf8');
+				const raw = buffer.toString('utf8');
 				resolve(raw ? JSON.parse(raw) : {});
 			} catch {
 				reject(new HttpError(400, 'Invalid JSON'));

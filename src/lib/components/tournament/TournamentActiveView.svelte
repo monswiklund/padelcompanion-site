@@ -80,7 +80,7 @@
 		) {
 			return [];
 		}
-		return rankedStandings(ts).slice(0, 3);
+		return rankedStandings(ts).filter((player) => player.currentRank <= 3);
 	});
 
 	let mounted = false;
@@ -734,17 +734,22 @@
 		</nav>
 	</header>
 	{#if ts.completedAt && podiumWinners.length > 0}
-		<section class="final-podium" aria-label="Final podium">
-			{#each podiumWinners as winner, pIdx (winner.id)}
-				{@const place = winner.currentRank ?? pIdx + 1}
+		<section
+			class="final-podium"
+			class:podium-trio={podiumWinners.length === 3 &&
+				podiumWinners.every((p, i) => p.currentRank === i + 1)}
+			aria-label="Final podium"
+		>
+			{#each podiumWinners as winner (winner.id)}
+				{@const place = winner.currentRank}
 				<article
 					class="podium-step"
-					class:first={pIdx === 0}
-					class:second={pIdx === 1}
-					class:third={pIdx === 2}
+					class:first={place === 1}
+					class:second={place === 2}
+					class:third={place === 3}
 				>
 					<div class="podium-rank">
-						{#if pIdx === 0}<Icons name="trophy" size={16} />{/if}
+						{#if place === 1}<Icons name="trophy" size={16} />{/if}
 						<span>#{place}</span>
 					</div>
 					<strong class="podium-name">{winner.name}</strong>
@@ -1291,14 +1296,16 @@
 		background: var(--mint);
 	}
 	@media (min-width: 640px) {
-		.podium-step.second {
+		.podium-trio .second {
 			order: 1;
 		}
 		.podium-step.first {
-			order: 2;
 			padding-block: 1.25rem;
 		}
-		.podium-step.third {
+		.podium-trio .first {
+			order: 2;
+		}
+		.podium-trio .third {
 			order: 3;
 		}
 	}

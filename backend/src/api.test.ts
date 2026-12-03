@@ -1,3 +1,4 @@
+import { gzipSync, gunzipSync } from 'node:zlib';
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -385,6 +386,8 @@ describe('Security, Reliability, and Contract Regressions', () => {
 		expect(allowedRes.status).toBe(200);
 		expect(allowedRes.headers.get('access-control-allow-origin')).toBe('https://padelcompanion.se');
 		expect(allowedRes.headers.get('vary')).toBe('Origin');
+		expect(allowedRes.headers.get('access-control-allow-headers')).toContain('Content-Encoding');
+		expect(allowedRes.headers.get('access-control-allow-headers')).toContain('X-Compact-Byes');
 
 		const deniedRes = await fetch(`${BASE_URL}/api/health`, {
 			headers: { Origin: 'https://evil.example' }
@@ -409,6 +412,395 @@ describe('Security, Reliability, and Contract Regressions', () => {
 		expect(res.status).toBe(413);
 		const data = await res.json();
 		expect(data.error).toBe('Payload too large');
+	});
+
+	it.each([32, 64])(
+		'round-trips gzip snapshots through start, reports and finish with %i UUID players on two courts',
+		async (count) => {
+			const { randomUUID } = await import('node:crypto');
+			const { generateAmericanoSchedule } =
+				await import('../../src/lib/tournament/scoring/americanoCore.ts');
+			const {
+				createTournamentSnapshot,
+				parseTournamentSnapshot,
+				restoreTournamentStateFromSnapshot
+			} = await import('../../src/lib/tournament/sync/snapshot.ts');
+			const { state: defaults } = await import('../../src/lib/tournament/core/state.ts');
+			const { calculateUpdatedLeaderboard } =
+				await import('../../src/lib/tournament/scoring/playerStats.ts');
+			const { currentReportingMatches } =
+				await import('../../src/lib/tournament/scoring/playerReports.ts');
+			const players = Array.from({ length: count }, (_, i) => ({
+				id: randomUUID(),
+				name: `Spelare ${i + 1} Åkerström 🎾`
+			}));
+			const allRounds = generateAmericanoSchedule({ players, courts: 2 });
+			let leaderboard = players.map((player) => ({
+				...player,
+				points: 0,
+				pointsLost: 0,
+				played: 0,
+				wins: 0,
+				losses: 0,
+				draws: 0,
+				matchPoints: 0,
+				byeCount: 0,
+				playedWith: [] as string[],
+				playedAgainst: [] as string[]
+			}));
+			const setup = {
+				...structuredClone(defaults),
+				players,
+				courts: 2,
+				isLocked: true,
+				bracket: null,
+				currentRound: 1,
+				sessionStartedAt: Date.now(),
+				allRounds,
+				schedule: [allRounds[0]],
+				leaderboard
+			};
+			const initial = createTournamentSnapshot(setup, { shared: true });
+			const encoded = gzipSync(JSON.stringify({ snapshot: initial }));
+			expect(encoded.length).toBeLessThan(1_048_576);
+			const endpoint = `${BASE_URL}/api/tournament-sessions`;
+			const createdResponse = await fetch(endpoint, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
+				body: encoded
+			});
+			expect(createdResponse.status).toBe(201);
+			const created = await createdResponse.json();
+			const read = async () => {
+				const response = await fetch(endpoint + '/' + created.shareCode);
+				expect(response.status).toBe(200);
+				const session = await response.json();
+				expect(session.editToken).toBeUndefined();
+				return restoreTournamentStateFromSnapshot(parseTournamentSnapshot(session.snapshot));
+			};
+			const restored = await read();
+			expect(restored.players).toEqual(players);
+			expect(restored.allRounds).toEqual(allRounds);
+			const match = currentReportingMatches(setup)[0];
+			const report = {
+				key: match.key,
+				playerId: String(match.team1[0].id),
+				score1: 12,
+				score2: 12
+			};
+			const reportsUrl = endpoint + '/' + created.shareCode + '/reports';
+			expect(
+				(
+					await fetch(reportsUrl, {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify(report)
+					})
+				).status
+			).toBe(201);
+			expect(await (await fetch(reportsUrl)).json()).toEqual([report]);
+			const update = (snapshot: unknown) =>
+				fetch(endpoint + '/' + created.id + '/snapshot', {
+					method: 'PUT',
+					headers: {
+						'Content-Type': 'application/json',
+						'Content-Encoding': 'gzip',
+						'X-Session-Token': created.editToken
+					},
+					body: gzipSync(JSON.stringify({ snapshot }))
+				});
+			expect((await update(initial)).status).toBe(200);
+			expect(await (await fetch(reportsUrl)).json()).toEqual([report]);
+			const completed = allRounds.map((round) => ({
+				...round,
+				completed: true,
+				matches: round.matches.map((m) => ({ ...m, score1: 12, score2: 12 }))
+			}));
+			for (const round of completed)
+				leaderboard = calculateUpdatedLeaderboard(
+					leaderboard,
+					round.matches,
+					round.byes
+				) as typeof leaderboard;
+			const finished = createTournamentSnapshot(
+				{
+					...setup,
+					schedule: completed,
+					leaderboard,
+					completedAt: Date.now(),
+					currentRound: completed.length
+				},
+				{ shared: true }
+			);
+			if (count === 64)
+				expect(Buffer.byteLength(JSON.stringify({ snapshot: finished }))).toBeGreaterThan(
+					1_048_576
+				);
+			expect((await update(finished)).status).toBe(200);
+			const final = await read();
+			expect(final.schedule).toEqual(completed);
+			expect(final.leaderboard?.map((player) => player.played)).toEqual(
+				Array(count).fill(count - 1)
+			);
+			expect(await (await fetch(reportsUrl)).json()).toEqual([]);
+		}
+	);
+
+	it('shares 128 UUID players on one court through the actual client at start and finish', async () => {
+		const { vi } = await import('vitest');
+		const { randomUUID } = await import('node:crypto');
+		const { CloudService } = await import('../../src/lib/tournament/sync/cloud.ts');
+		const { state: defaults } = await import('../../src/lib/tournament/core/state.ts');
+		const { generateAmericanoSchedule } =
+			await import('../../src/lib/tournament/scoring/americanoCore.ts');
+		const { calculateUpdatedLeaderboard } =
+			await import('../../src/lib/tournament/scoring/playerStats.ts');
+		const { currentReportingMatches } =
+			await import('../../src/lib/tournament/scoring/playerReports.ts');
+		const { getSessionStore } = await import('./services/sessionStore.ts');
+		const { handleGetSession } = await import('./routes/tournament.ts');
+		const divisionId = randomUUID();
+		const players = Array.from({ length: 128 }, (_, i) => ({
+			id: randomUUID(),
+			name: `Spelare ${i + 1} Åkerström 🎾`,
+			divisionId,
+			division: 'A'
+		}));
+		const allRounds = generateAmericanoSchedule({ players, courts: 1 });
+		let leaderboard = players.map((player) => ({
+			...player,
+			points: 0,
+			pointsLost: 0,
+			played: 0,
+			wins: 0,
+			losses: 0,
+			draws: 0,
+			matchPoints: 0,
+			byeCount: 0,
+			playedWith: [] as string[],
+			playedAgainst: [] as string[]
+		}));
+		const setup = {
+			...structuredClone(defaults),
+			players,
+			courts: 1,
+			isLocked: true,
+			bracket: null,
+			currentRound: 1,
+			originalAllRounds: null,
+			divisions: [{ id: divisionId, name: 'A', courts: 1, order: 0 }],
+			allRounds,
+			schedule: [allRounds[0]],
+			leaderboard
+		};
+		const nativeFetch = globalThis.fetch;
+		const sizes: { wire: number; decoded: number }[] = [];
+		vi.stubEnv('VITE_TOURNAMENT_SYNC_API_BASE', `${BASE_URL}/api`);
+		const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+			if (init?.method === 'POST' || init?.method === 'PUT') {
+				const headers = new Headers(init.headers);
+				if (headers.get('X-Compact-Byes') === '1') {
+					expect(init.body).toBeInstanceOf(ArrayBuffer);
+					const body = Buffer.from(init.body as ArrayBuffer);
+					const decoded = gunzipSync(body);
+					sizes.push({ wire: body.length, decoded: decoded.length });
+					expect(JSON.parse(decoded.toString('utf8')).snapshot.state.derivedRoundByes.version).toBe(
+						1
+					);
+				}
+			}
+			return nativeFetch(input, init);
+		});
+		try {
+			const session = await CloudService.createSession(setup);
+			const restored = CloudService.restoreState(await CloudService.getSession(session.shareCode));
+			expect(restored.allRounds).toHaveLength(4_064);
+			expect(
+				restored.allRounds!.every(
+					(round, index) =>
+						round.byes.length === allRounds[index].byes.length &&
+						round.byes.every(
+							(p, i) =>
+								p.id === allRounds[index].byes[i].id && p.name === allRounds[index].byes[i].name
+						)
+				)
+			).toBe(true);
+			const reporting = currentReportingMatches(setup)[0];
+			const report = {
+				key: reporting.key,
+				playerId: String(reporting.team1[0].id),
+				score1: 12,
+				score2: 12
+			};
+			await CloudService.reportScore(session.shareCode, report);
+			expect(await CloudService.getReports(session.shareCode)).toEqual([report]);
+			const completed = allRounds.map((round) => ({
+				...round,
+				completed: true,
+				matches: round.matches.map((m) => ({ ...m, score1: 12, score2: 12 }))
+			}));
+			for (const round of completed)
+				leaderboard = calculateUpdatedLeaderboard(
+					leaderboard,
+					round.matches,
+					round.byes
+				) as typeof leaderboard;
+			await CloudService.updateSession(session.id, session.editToken!, {
+				...setup,
+				schedule: completed,
+				leaderboard,
+				completedAt: Date.now(),
+				currentRound: completed.length
+			});
+			const finalSnapshot = await CloudService.getSession(session.shareCode);
+			const final = CloudService.restoreState(finalSnapshot);
+			expect(final.schedule).toHaveLength(4_064);
+			expect(
+				final.schedule!.every(
+					(round, index) =>
+						round.byes.length === completed[index].byes.length &&
+						round.byes.every(
+							(p, i) =>
+								p.id === completed[index].byes[i].id && p.name === completed[index].byes[i].name
+						)
+				)
+			).toBe(true);
+			expect(final.leaderboard?.map((p) => p.played)).toEqual(Array(128).fill(127));
+			expect(await CloudService.getReports(session.shareCode)).toEqual([]);
+			expect(sizes).toHaveLength(2);
+			for (const size of sizes) {
+				expect(size.wire).toBeLessThan(1_048_576);
+				expect(size.decoded).toBeLessThan(32 * 1_048_576);
+			}
+			const stored = await getSessionStore().getSession(session.id);
+			expect(stored).toHaveProperty('snapshot.state.derivedRoundByes.version', 1);
+			expect(JSON.stringify(stored).length).toBeLessThan(32 * 1_048_576);
+			// Check legacy lists directly to keep the test memory use bounded.
+			const legacy = await handleGetSession(session.shareCode);
+			expect(legacy).toHaveProperty('snapshot.state.schedule.0.byes');
+			expect(legacy).not.toHaveProperty('snapshot.state.derivedRoundByes');
+		} finally {
+			fetchSpy.mockRestore();
+			vi.unstubAllEnvs();
+		}
+	}, 15_000);
+
+	it('preserves legacy write and GET responses while storing an explicitly compact request', async () => {
+		const { compactRoundByes } = await import('../../src/lib/tournament/sync/roundByes.ts');
+		const { generateTeamSchedule } =
+			await import('../../src/lib/tournament/scoring/americanoCore.ts');
+		const players = Array.from({ length: 5 }, (_, id) => ({
+			id,
+			name: `Team ${id}`,
+			joinedAtRound: 1
+		}));
+		const allRounds = generateTeamSchedule({ players, courts: 2 });
+		const source = { format: 'team', players, allRounds, schedule: [allRounds[0]] };
+		const compact = compactRoundByes(source);
+		const endpoint = `${BASE_URL}/api/tournament-sessions`;
+		const createdResponse = await fetch(endpoint, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ snapshot: compact })
+		});
+		expect(createdResponse.status).toBe(201);
+		const created = await createdResponse.json();
+		expect(created.snapshot.schedule[0].byes).toEqual(source.schedule[0].byes);
+		expect(created.snapshot.derivedRoundByes).toBeUndefined();
+		const compactResponse = await (
+			await fetch(endpoint + '/' + created.shareCode + '?compactByes=1')
+		).json();
+		expect(compactResponse.snapshot.derivedRoundByes.version).toBe(1);
+		expect(compactResponse.snapshot.schedule[0].byes).toBeUndefined();
+		const legacy = await (await fetch(endpoint + '/' + created.shareCode)).json();
+		expect(legacy.snapshot.allRounds).toEqual(source.allRounds);
+		expect(legacy.snapshot.derivedRoundByes).toBeUndefined();
+		const updatedResponse = await fetch(endpoint + '/' + created.id + '/snapshot', {
+			method: 'PUT',
+			headers: { 'X-Session-Token': created.editToken, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ snapshot: compact })
+		});
+		expect(updatedResponse.status).toBe(200);
+		const updated = await updatedResponse.json();
+		expect(updated.snapshot.allRounds).toEqual(source.allRounds);
+		expect(updated.snapshot.derivedRoundByes).toBeUndefined();
+	});
+
+	it('rejects a small compact body that would amplify beyond the bounded legacy response', async () => {
+		const snapshot = {
+			format: 'team',
+			players: [{ id: 'p', name: 'x'.repeat(1_048_576) }],
+			allRounds: Array.from({ length: 257 }, () => ({ matches: [] })),
+			derivedRoundByes: {
+				version: 1,
+				schedule: [],
+				allRounds: Array.from({ length: 257 }, (_, index) => index),
+				originalAllRounds: []
+			}
+		};
+		const body = gzipSync(JSON.stringify({ snapshot }));
+		expect(body.length).toBeLessThan(10_000);
+		const response = await fetch(`${BASE_URL}/api/tournament-sessions`, {
+			method: 'POST',
+			headers: { 'Content-Encoding': 'gzip', 'X-Compact-Byes': '1' },
+			body
+		});
+		expect(response.status).toBe(413);
+	});
+
+	it.each([
+		['gzip', Buffer.from('not gzip'), 400, 'Invalid gzip request body'],
+		['br', Buffer.from('{}'), 415, 'Unsupported content encoding'],
+		['gzip, br', Buffer.from('{}'), 415, 'Unsupported content encoding'],
+		['gzip', gzipSync('{'), 400, 'Invalid JSON']
+	])('rejects invalid %s request bodies', async (encoding, body, status, message) => {
+		const response = await fetch(`${BASE_URL}/api/tournament-sessions`, {
+			method: 'POST',
+			headers: { 'Content-Encoding': encoding as string },
+			body: body as Buffer
+		});
+		expect(response.status).toBe(status);
+		expect(await response.json()).toEqual({ error: message });
+	});
+
+	it('keeps score report requests on the existing JSON transport', async () => {
+		const response = await fetch(`${BASE_URL}/api/tournament-sessions/UNKNOWN/reports`, {
+			method: 'POST',
+			headers: { 'Content-Encoding': 'gzip' },
+			body: gzipSync('{}')
+		});
+		expect(response.status).toBe(415);
+		expect(await response.json()).toEqual({ error: 'Unsupported content encoding' });
+	});
+
+	it('keeps the existing transport limit for compressed requests', async () => {
+		setEnv({ BODY_LIMIT_BYTES: '128' });
+		const body = gzipSync(
+			JSON.stringify({
+				format: 'americano',
+				players: Array.from({ length: 30 }, (_, id) => ({ id, name: String(id) }))
+			})
+		);
+		expect(body.length).toBeGreaterThan(128);
+		const response = await fetch(`${BASE_URL}/api/tournament-sessions`, {
+			method: 'POST',
+			headers: { 'Content-Encoding': 'gzip' },
+			body
+		});
+		expect(response.status).toBe(413);
+		expect(await response.json()).toEqual({ error: 'Payload too large' });
+	});
+
+	it('rejects gzip expansion past the separate 32 MiB decoded limit', async () => {
+		const body = gzipSync(Buffer.alloc(32 * 1_048_576 + 1, ' '));
+		expect(body.length).toBeLessThan(1_048_576);
+		const response = await fetch(`${BASE_URL}/api/tournament-sessions`, {
+			method: 'POST',
+			headers: { 'Content-Encoding': 'gzip' },
+			body
+		});
+		expect(response.status).toBe(413);
+		expect(await response.json()).toEqual({ error: 'Payload too large' });
 	});
 
 	it('decodes multi-byte UTF-8 characters split across TCP chunks without corruption', async () => {
@@ -605,12 +997,8 @@ describe('Security, Reliability, and Contract Regressions', () => {
 	});
 
 	it('FileStore writes atomically, backs up corrupt JSON, enforces shareCode uniqueness, retries collisions, and prunes TTL', async () => {
-		const {
-			FileStore,
-			ShareCodeCollisionError,
-			createNewSession,
-			createSessionWithRetry
-		} = await import('./services/sessionStore.ts');
+		const { FileStore, ShareCodeCollisionError, createNewSession, createSessionWithRetry } =
+			await import('./services/sessionStore.ts');
 
 		const dir = await mkdtemp(join(tmpdir(), 'padel-filestore-test-'));
 		try {
@@ -779,7 +1167,11 @@ describe('Security, Reliability, and Contract Regressions', () => {
 		try {
 			const envLocal = join(dir, '.env.local');
 			const envBase = join(dir, '.env');
-			await writeFile(envLocal, 'TEST_OVERRIDE="from-local"\nTEST_SINGLE=\'single$$val\'\n', 'utf8');
+			await writeFile(
+				envLocal,
+				'TEST_OVERRIDE="from-local"\nTEST_SINGLE=\'single$$val\'\n',
+				'utf8'
+			);
 			await writeFile(envBase, 'TEST_OVERRIDE="from-base"\nTEST_BASE_ONLY="base-val"\n', 'utf8');
 
 			setEnv({

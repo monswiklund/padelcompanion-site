@@ -1,3 +1,4 @@
+import { expandRoundByes } from '../../../src/lib/tournament/sync/roundByes.ts';
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
@@ -24,28 +25,44 @@ const MAX_CAS_ATTEMPTS = 8;
 const MAX_SCORE_VALUE = 999;
 
 // Older clients and stored sessions may contain ratings anywhere a player was copied.
-function publicSnapshot(snapshot: StoredTournamentSnapshot): StoredTournamentSnapshot {
-	return JSON.parse(
+function publicSnapshot(
+	snapshot: StoredTournamentSnapshot,
+	compactByes = true
+): StoredTournamentSnapshot {
+	const result: StoredTournamentSnapshot = JSON.parse(
 		JSON.stringify(snapshot, (key, value) => (key === 'skill' ? undefined : value))
 	);
+	return clientSnapshot(result, compactByes);
 }
 
-function toSessionWriteResponse(session: TournamentSession): SessionWriteResponse {
+function clientSnapshot(
+	snapshot: StoredTournamentSnapshot,
+	compactByes: boolean
+): StoredTournamentSnapshot {
+	if (compactByes) return snapshot;
+	if (isSnapshotEnvelope(snapshot)) return { ...snapshot, state: expandRoundByes(snapshot.state) };
+	return expandRoundByes(snapshot);
+}
+
+function toSessionWriteResponse(
+	session: TournamentSession,
+	compactByes = false
+): SessionWriteResponse {
 	return {
 		id: session.id,
 		shareCode: session.shareCode,
 		editToken: session.editToken,
-		snapshot: session.snapshot,
+		snapshot: clientSnapshot(session.snapshot, compactByes),
 		createdAt: session.createdAt,
 		updatedAt: session.updatedAt
 	};
 }
 
-function toPublicSession(session: TournamentSession): PublicTournamentSession {
+function toPublicSession(session: TournamentSession, compactByes = false): PublicTournamentSession {
 	return {
 		id: session.id,
 		shareCode: session.shareCode,
-		snapshot: publicSnapshot(session.snapshot),
+		snapshot: publicSnapshot(session.snapshot, compactByes),
 		createdAt: session.createdAt,
 		updatedAt: session.updatedAt
 	};
@@ -75,19 +92,28 @@ export async function handleCreateSession(
 	const session = await createSessionWithRetry(store, initial, getClientIp(req));
 
 	res.statusCode = 201;
-	return toSessionWriteResponse(session);
+	return toSessionWriteResponse(session, req.headers['x-compact-byes'] === '1');
 }
 
-export async function handleGetSession(code: string): Promise<PublicTournamentSession | null> {
+export async function handleGetSession(
+	code: string,
+	compactByes = false
+): Promise<PublicTournamentSession | null> {
 	const store = getSessionStore();
 	const session = await store.getSessionByShareCode(code);
 
 	if (!session) return null;
 
-	return toPublicSession(session);
+	return toPublicSession(session, compactByes);
 }
 
-export async function handleUpdateSession(id: string, token: string, body: unknown, ip?: string) {
+export async function handleUpdateSession(
+	id: string,
+	token: string,
+	body: unknown,
+	ip?: string,
+	compactByes = false
+) {
 	const store = getSessionStore();
 	const snapshot = unwrapSnapshot(body);
 
@@ -114,7 +140,7 @@ export async function handleUpdateSession(id: string, token: string, body: unkno
 			lastIp: ip
 		};
 		if (await store.replaceSession(session, updated)) {
-			return { status: 200, data: toSessionWriteResponse(updated) };
+			return { status: 200, data: toSessionWriteResponse(updated, compactByes) };
 		}
 	}
 
@@ -245,7 +271,10 @@ function isValidSnapshotState(s: unknown): s is TournamentSnapshot {
 		return false;
 	}
 	if (!Array.isArray(snapshot.players)) return false;
-	return snapshot.players.every(isValidPlayer);
+	if (!snapshot.players.every(isValidPlayer)) return false;
+	// Validate compact input without allocating the implied rest lists.
+	expandRoundByes(snapshot as TournamentSnapshot, false);
+	return true;
 }
 
 function isValidPlayer(player: unknown): player is Player {
@@ -254,7 +283,5 @@ function isValidPlayer(player: unknown): player is Player {
 	const hasValidId =
 		(typeof candidate.id === 'string' && candidate.id.length > 0) ||
 		(typeof candidate.id === 'number' && Number.isFinite(candidate.id));
-	return (
-		hasValidId && typeof candidate.name === 'string' && candidate.name.trim().length > 0
-	);
+	return hasValidId && typeof candidate.name === 'string' && candidate.name.trim().length > 0;
 }

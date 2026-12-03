@@ -85,7 +85,9 @@ it('balances the booked rounds and preserves every original fixture for later pl
 		[13, 2, 15, 6],
 		[20, 3, 10, 6],
 		[9, 2, 12, 3],
-		[8, 1, 10, 6]
+		[8, 1, 10, 6],
+		[15, 3, 10, 15],
+		[28, 6, 10, 6]
 	]) {
 		for (const balanceByLevel of [true, false]) {
 			const config = {
@@ -109,6 +111,13 @@ it('balances the booked rounds and preserves every original fixture for later pl
 					)
 					.sort();
 			expect(fixtureIds(rounds)).toEqual(fixtureIds(original));
+			expect(rounds.length).toBeLessThanOrEqual(original.length);
+			expect(fixedSetupRounds(booked)).toEqual(rounds);
+			for (const round of rounds) {
+				const active = round.matches.flatMap((m) => [...m.team1, ...m.team2].map((p) => p.id));
+				expect(new Set(active).size).toBe(active.length);
+				expect(round.matches.length).toBeLessThanOrEqual(courts);
+			}
 			const rows = bookingPlan(booked).bookedCounts;
 			const games = rows.map((p) => p.min);
 			expect(Math.max(...games) - Math.min(...games)).toBeLessThanOrEqual(1);
@@ -118,6 +127,30 @@ it('balances the booked rounds and preserves every original fixture for later pl
 			);
 		}
 	}
+});
+
+it('preserves a large booked draw without exhausting the call stack', () => {
+	const setup = {
+		format: 'americano' as const,
+		players: roster(96),
+		courts: 1,
+		balanceByLevel: false,
+		scoringMode: 'time' as const,
+		pointsPerMatch: 1
+	};
+	const original = fixedSetupRounds(setup);
+	const booked = fixedSetupRounds({ ...setup, bookingMinutes: 2000 });
+	const fixtures = (draw: typeof booked) =>
+		draw
+			.flatMap((r) =>
+				r.matches.map((m) =>
+					JSON.stringify([m.team1, m.team2].map((team) => team.map((p) => p.id)))
+				)
+			)
+			.sort();
+	expect(fixtures(booked)).toEqual(fixtures(original));
+	expect(booked.length).toBeLessThanOrEqual(original.length);
+	expect(booked.map((round) => round.number)).toEqual(booked.map((_, i) => i + 1));
 });
 
 it('packs constrained divisions on their assigned courts, including the booking preview', () => {

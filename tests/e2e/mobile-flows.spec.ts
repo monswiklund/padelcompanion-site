@@ -1,8 +1,15 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
 
 const pageErrors = new WeakMap<Page, string[]>();
 const longName = 'Åsa-' + 'LångtSpelarnamn'.repeat(8) + ' 🎾';
+async function snapshotRequestText(request: Request) {
+	const bytes = request.postDataBuffer();
+	if (!bytes) throw new Error('Missing tournament snapshot request body');
+	const gzip = (await request.headerValue('content-encoding')) === 'gzip';
+	return (gzip ? gunzipSync(bytes) : bytes).toString('utf8');
+}
 async function healthy(page: Page) {
 	await expect
 		.poll(() =>
@@ -165,6 +172,27 @@ test('finishing counts the timed round once and keeps incomplete scores editable
 		const won = match.team2.some((p: { id: string }) => p.id === player.id);
 		expect([player.played, player.wins, player.points]).toEqual([1, won ? 1 : 0, won ? 18 : 15]);
 	}
+});
+
+test('Americano capacity shows the minimum rest when court use varies between rounds', async ({
+	page
+}) => {
+	await page.goto('/tournament/generator');
+	await players(
+		page,
+		Array.from({ length: 10 }, (_, index) => `Player ${index + 1}`)
+	);
+	await page.getByRole('button', { name: '1. Settings', exact: true }).click();
+	await expect(
+		page.getByRole('status').filter({ hasText: 'At least 2 players rest each round.' })
+	).toBeVisible();
+	await start(page);
+	const rests = await page.evaluate(() =>
+		JSON.parse(localStorage.getItem('tournament-state')!).allRounds.map(
+			(round: { byes: unknown[] }) => round.byes.length
+		)
+	);
+	expect([...new Set(rests)].sort()).toEqual([2, 6]);
 });
 
 test('team capacity supports four teams on two courts', async ({ page }) => {
@@ -939,9 +967,11 @@ test('upgrading an active host keeps the original spectator code after an offlin
 			JSON.stringify({ [saved.tournamentName]: oldLink, __active: oldLink })
 		);
 	}, session);
-	const lookup = '**/api/tournament-sessions/' + session.shareCode;
+	const lookup = (url: URL) => url.pathname === '/api/tournament-sessions/' + session.shareCode;
 	await page.route(lookup, (route) => route.abort());
+	const offline = page.waitForEvent('requestfailed', (req) => lookup(new URL(req.url())));
 	await page.reload();
+	await offline;
 	await expect(page.getByRole('heading', { name: 'Round 1', exact: true })).toBeVisible();
 	await page.unroute(lookup);
 	const writing = page.waitForResponse(
@@ -1092,11 +1122,40 @@ test('choosing Mexicano on the home page opens its settings and preserves later 
 	);
 });
 
+for (const [firstScore, firstPlaces, thirdPlaces] of [
+	['12', 4, 0],
+	['14', 2, 2]
+] as const) {
+	test(`Americano podium includes all ${firstPlaces} tied winners and ${thirdPlaces} tied third places`, async ({
+		page
+	}) => {
+		const names = ['Ada', 'Bo', 'Cia', 'Dan'];
+		await page.goto('/tournament/generator');
+		await players(page, names);
+		await start(page);
+		await scoreRound(page, firstScore, String(24 - Number(firstScore)));
+		await scoreRound(page, '12', '12');
+		await scoreRound(page, '12', '12');
+		await finish(page);
+
+		const podium = page.getByRole('region', { name: 'Final podium' });
+		for (const name of names) await expect(podium.getByText(name, { exact: true })).toBeVisible();
+		await expect(podium.getByText('#1', { exact: true })).toHaveCount(firstPlaces);
+		await expect(podium.locator('.first svg')).toHaveCount(firstPlaces);
+		await expect(podium.getByText('#3', { exact: true })).toHaveCount(thirdPlaces);
+	});
+}
+
 test('a manual rest moves Team Americano fixtures and survives reload', async ({ page }) => {
 	await page.goto('/tournament/generator');
 	await page.getByRole('switch', { name: 'Team Americano', exact: true }).check();
 	await players(page, ['Team A', 'Team B', 'Team C', 'Team D', 'Team E', 'Team F']);
 	await start(page);
+	const originalDraw = await page.evaluate(() => {
+		const saved = JSON.parse(localStorage.getItem('tournament-state')!);
+		return { draw: saved.allRounds, original: saved.originalAllRounds };
+	});
+	expect(originalDraw.original).toBeNull();
 	await page.getByRole('button', { name: 'Team A (0)', exact: true }).click();
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Team A (0)', exact: true })).toHaveAttribute(
@@ -1104,6 +1163,11 @@ test('a manual rest moves Team Americano fixtures and survives reload', async ({
 		'true'
 	);
 	await scoreRound(page);
+	expect(
+		await page.evaluate(
+			() => JSON.parse(localStorage.getItem('tournament-state')!).originalAllRounds
+		)
+	).toEqual(originalDraw.draw);
 	await expect(
 		page
 			.getByText('Resting Players:', { exact: true })
@@ -1221,6 +1285,37 @@ test('Americano skill levels persist and generate closer matches with every part
 	await expect(page.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible();
 });
 
+test('a 32-player Americano draw can be shared and updated on two courts', async ({ page }) => {
+	const names = Array.from({ length: 32 }, (_, index) => `Player ${index + 1}`);
+	await page.goto('/tournament/generator');
+	await players(page, names);
+	await start(page);
+
+	const publish = page.waitForResponse(
+		(r) => r.url().endsWith('/tournament-sessions') && r.request().method() === 'POST'
+	);
+	await page.getByRole('button', { name: 'Share link', exact: true }).click();
+	const created = await publish;
+	expect(created.status()).toBe(201);
+	expect(await created.request().headerValue('content-encoding')).toBe('gzip');
+	const { shareCode } = await created.json();
+
+	const nextRound = page.waitForResponse(
+		async (r) =>
+			r.url().endsWith('/snapshot') &&
+			r.request().method() === 'PUT' &&
+			r.ok() &&
+			(await r.json()).snapshot.state.currentRound === 2
+	);
+	await scoreRound(page);
+	expect(await (await nextRound).request().headerValue('content-encoding')).toBe('gzip');
+	await page.goto('/tournament/session/?code=' + shareCode);
+	const follow = page.getByRole('combobox', { name: 'Follow me' });
+	await expect(follow.locator('option')).toHaveCount(33);
+	await follow.selectOption({ label: names[0] });
+	await expect(page.getByRole('region', { name: 'Follow me' })).toContainText('Round 2');
+});
+
 test('follow me on mobile: 16 entrants, private ratings and the full live standings', async ({
 	page,
 	browser
@@ -1240,7 +1335,7 @@ test('follow me on mobile: 16 entrants, private ratings and the full live standi
 	await page.getByRole('button', { name: 'Share link', exact: true }).click();
 	const response = await created;
 	expect(response.status()).toBe(201);
-	expect(response.request().postData()).not.toContain('"skill":');
+	expect(await snapshotRequestText(response.request())).not.toContain('"skill":');
 	const shared = await response.json();
 	const { state } = shared.snapshot;
 	expect(JSON.stringify(state)).not.toContain('"skill":');
@@ -1278,7 +1373,7 @@ test('follow me on mobile: 16 entrants, private ratings and the full live standi
 			(r) => r.url().includes('/snapshot') && r.request().method() === 'PUT'
 		);
 		await scoreRound(page);
-		expect((await updated).request().postData()).not.toContain('"skill":');
+		expect(await snapshotRequestText((await updated).request())).not.toContain('"skill":');
 		await expect(viewer.getByRole('heading', { name: 'Round 2', exact: true })).toBeVisible({
 			timeout: 14000
 		});
@@ -1296,8 +1391,9 @@ test('follow me on mobile: 16 entrants, private ratings and the full live standi
 		expect(
 			(await viewerRows.locator('span:nth-child(2)').allTextContents()).map((s) => s.trim())
 		).toEqual(hostNames.map((s) => s.trim()));
+		await expect(hostRows.last().locator('td:first-child span').first()).toHaveText('9');
 		await select.selectOption({ label: hostNames[15].trim() });
-		await expect(card).toContainText('Rank 16');
+		await expect(card).toContainText('Rank 9');
 		await healthy(viewer);
 		await eye.click();
 		await expect(aside).toHaveCount(0, { timeout: 14000 });
@@ -1321,7 +1417,7 @@ test('follow me on mobile: 16 entrants, private ratings and the full live standi
 			String(state.players.find((p: { name: string }) => p.name === hostNames[15].trim()).id)
 		);
 		await eye.click();
-		await expect(card).toContainText('Rank 16', { timeout: 14000 });
+		await expect(card).toContainText('Rank 9', { timeout: 14000 });
 	} finally {
 		await context.close();
 	}

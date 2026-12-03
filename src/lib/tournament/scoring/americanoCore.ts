@@ -176,7 +176,7 @@ export function orderRounds(rounds: IndexedRound[], count: number): IndexedRound
 	return ordered.map(({ round }) => round);
 }
 
-/** Repack intact fixtures only when reordering whole rounds leaves uneven playing time. */
+/** Repack intact fixtures when whole rounds leave uneven playing time or empty courts. */
 function repackBooking(
 	rounds: IndexedRound[],
 	count: number,
@@ -187,11 +187,14 @@ function repackBooking(
 		const players = match.flat();
 		return { match, players, mask: players.reduce((mask, id) => mask | (1n << BigInt(id)), 0n) };
 	});
-	const bookedSizes = rounds.slice(0, limit).map((round) => round.length);
-	const slots = bookedSizes.reduce((sum, size) => sum + size * slotsPerMatch, 0);
+	const courts = Math.max(...rounds.map((round) => round.length));
+	limit = Math.min(limit, Math.ceil(fixtures.length / courts));
+	const slots = Math.min(fixtures.length, limit * courts) * slotsPerMatch;
 	const minimum = Math.floor(slots / count);
 	const maximum = Math.ceil(slots / count);
-	const courts = Math.max(...rounds.map((round) => round.length));
+	// Bound recursion separately from the work budget and skip draws deeper than that bound.
+	const nodeLimit = Math.min(512, Math.max(200, 2 * limit * (courts + 2)));
+	if (minimum > limit || limit * (courts + 2) > nodeLimit) return rounds;
 	// Fixed seed: the preview and the actual draw must agree on every device.
 	let seed = 1;
 	let workLeft = 6_000_000;
@@ -199,15 +202,30 @@ function repackBooking(
 		const played = Array<number>(count).fill(0);
 		const remaining = new Set(fixtures);
 		const booked: IndexedRound[] = [];
-		for (const size of bookedSizes) {
+		let result: IndexedRound[] | undefined;
+		let nodes = 0;
+		function fillBooking(): boolean {
+			if (booked.length === limit) {
+				if (played.some((games) => games < minimum)) return false;
+				const tail = packMatches(
+					[...remaining].map((game) => game.match),
+					courts,
+					rounds.length - limit
+				);
+				workLeft -= remaining.size * remaining.size * 32;
+				if (tail.length > rounds.length - limit) return false;
+				result = [...orderRounds(booked, count), ...orderRounds(tail, count)];
+				return true;
+			}
+			if (++nodes > nodeLimit || workLeft <= 0) return false;
 			const laterRounds = limit - booked.length - 1;
 			let required = 0n;
 			for (let id = 0; id < count; id++) {
 				if (played[id] + laterRounds < minimum) required |= 1n << BigInt(id);
 			}
-			const eligible = [...remaining].filter((f) => f.players.every((id) => played[id] < maximum));
-			workLeft -= remaining.size;
-			const pool = eligible
+			const size = Math.min(courts, fixtures.length - booked.length * courts);
+			const pool = [...remaining]
+				.filter((f) => f.players.every((id) => played[id] < maximum))
 				.map((fixture) => {
 					seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 					const priority = fixture.players.reduce(
@@ -222,15 +240,30 @@ function repackBooking(
 				})
 				.sort((a, b) => b.priority - a.priority)
 				.map((entry) => entry.fixture);
+			workLeft -= remaining.size;
 			const selected: typeof fixtures = [];
-			let nodes = 0;
 			function fillRound(available: typeof fixtures, missing: bigint): boolean {
-				if (selected.length === size) return missing === 0n;
-				if (++nodes > 400 || workLeft <= 0) return false;
-				// Start with a player who must appear in every remaining round to reach the minimum.
+				if (++nodes > nodeLimit || workLeft <= 0) return false;
+				if (selected.length === size) {
+					if (missing !== 0n) return false;
+					for (const game of selected) {
+						remaining.delete(game);
+						for (const id of game.players) played[id]++;
+					}
+					booked.push(selected.map((game) => game.match));
+					// Revisit an earlier round when its choices strand a later round.
+					if (fillBooking()) return true;
+					booked.pop();
+					for (const game of selected) {
+						remaining.add(game);
+						for (const id of game.players) played[id]--;
+					}
+					return false;
+				}
+				// Prioritize players who must play every remaining round.
 				const requiredPlayer = missing & -missing;
 				for (const [i, game] of available.entries()) {
-					if (workLeft <= 0 || nodes > 400) break;
+					if (workLeft <= 0 || nodes > nodeLimit) break;
 					if (requiredPlayer !== 0n && (requiredPlayer & game.mask) === 0n) continue;
 					const nextMissing = missing & ~game.mask;
 					if (selected.length + 1 === size && nextMissing !== 0n) continue;
@@ -244,21 +277,9 @@ function repackBooking(
 				}
 				return false;
 			}
-			if (!fillRound(pool, required)) break;
-			for (const game of selected) {
-				remaining.delete(game);
-				for (const id of game.players) played[id]++;
-			}
-			booked.push(selected.map((game) => game.match));
+			return fillRound(pool, required);
 		}
-		if (booked.length !== limit) continue;
-		const tail = packMatches(
-			[...remaining].map((game) => game.match),
-			courts,
-			rounds.length - limit
-		);
-		if (tail.length <= rounds.length - limit)
-			return [...orderRounds(booked, count), ...orderRounds(tail, count)];
+		if (fillBooking()) return result!;
 	}
 	return rounds;
 }
@@ -279,10 +300,9 @@ function prioritizeBooking(
 	let bestSpread = Math.max(1, Math.max(...originalCounts) - Math.min(...originalCounts));
 	let bestSlots = originalCounts.reduce((sum, games) => sum + games, 0);
 	let bestCost = originalCounts.reduce((sum, games) => sum + games * games, 0);
-	const maxBookedSlots = [...entries]
-		.sort((a, b) => b.active.length - a.active.length)
-		.slice(0, limit)
-		.reduce((sum, entry) => sum + entry.active.length, 0);
+	const maxBookedSlots =
+		Math.min(rounds.flat().length, limit * Math.max(...rounds.map((round) => round.length))) *
+		slotsPerMatch;
 	let bestFull = entries;
 	let bestFullSpread = Infinity;
 	let bestFullCost = Infinity;
@@ -326,10 +346,7 @@ function prioritizeBooking(
 		const cost = played.reduce((sum, games) => sum + games * games, 0);
 		const spread = Math.max(1, Math.max(...played) - Math.min(...played));
 		const slots = played.reduce((sum, games) => sum + games, 0);
-		if (
-			spread < bestFullSpread ||
-			(spread === bestFullSpread && cost < bestFullCost)
-		) {
+		if (spread < bestFullSpread || (spread === bestFullSpread && cost < bestFullCost)) {
 			bestFullSpread = spread;
 			bestFullCost = cost;
 			bestFull = [...keepOrder([...booked]), ...keepOrder([...later])];

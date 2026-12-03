@@ -9,7 +9,8 @@ export function scheduleAfterRest(
 	courts: number,
 	resting: (string | number)[]
 ): Round[] | null {
-	const unavailable = new Set(resting.map(String));
+	const requestedRest = new Set(resting.map(String));
+	const unavailable = new Set(requestedRest);
 	const chosen = new Set<Match>();
 	for (const round of rounds.slice(next)) {
 		for (const match of round.matches) {
@@ -22,6 +23,48 @@ export function scheduleAfterRest(
 		if (chosen.size === courts) break;
 	}
 	if (!chosen.size) return null;
+	if (chosen.size < courts) {
+		const candidates = rounds.slice(next).flatMap((round) =>
+			round.matches
+				.map((match) => ({
+					match,
+					ids: [...match.team1, ...match.team2].map((p) => String(p.id))
+				}))
+				.filter(({ ids }) => ids.every((id) => !requestedRest.has(id)))
+		);
+		const availableCount = new Set(candidates.flatMap(({ ids }) => ids)).size;
+		const capacity = Math.min(courts, Math.floor(availableCount / candidates[0].ids.length));
+		if (chosen.size < capacity) {
+			const active = new Set(requestedRest);
+			const selected: Match[] = [];
+			// Bound optional search while retaining the original playable selection.
+			let workLeft = 25_000;
+			function fillRound(start: number): boolean {
+				for (let i = start; i < candidates.length && workLeft-- > 0; i++) {
+					const { match, ids } = candidates[i];
+					if (ids.some((id) => active.has(id))) continue;
+					selected.push(match);
+					ids.forEach((id) => active.add(id));
+					if (selected.length > chosen.size) {
+						chosen.clear();
+						selected.forEach((m) => chosen.add(m));
+					}
+					if (chosen.size === capacity || fillRound(i + 1)) return true;
+					selected.pop();
+					ids.forEach((id) => active.delete(id));
+				}
+				return false;
+			}
+			fillRound(0);
+			if (workLeft <= 0 && chosen.size < capacity) {
+				console.warn('Manual-rest court search reached its work limit', {
+					availableMatches: candidates.length,
+					courts,
+					scheduledMatches: chosen.size
+				});
+			}
+		}
+	}
 
 	const remainingMatches = rounds
 		.slice(next)

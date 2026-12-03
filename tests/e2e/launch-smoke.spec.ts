@@ -275,7 +275,7 @@ test.describe('launch smoke', () => {
 				.getByRole('status')
 				.filter({
 					hasText:
-						'5 players isn’t enough for 3 full courts (5/12 needed) — 1 court will be active, with 1 player sitting out per round, rotated fairly by the algorithm.'
+						'With 5 players, you can use up to 1 of the 3 selected courts at once.'
 				})
 		).toBeVisible();
 
@@ -286,7 +286,7 @@ test.describe('launch smoke', () => {
 				.getByRole('status')
 				.filter({
 					hasText:
-						'4 of 5 players play each round on 1 court; 1 player will sit out per round, rotated fairly by our algorithm'
+						'Up to 4 of 5 players can play at once on 1 court. At least 1 player rests each round.'
 				})
 		).toBeVisible();
 

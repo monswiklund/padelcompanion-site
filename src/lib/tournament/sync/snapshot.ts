@@ -1,3 +1,4 @@
+import { expandRoundByes } from './roundByes';
 import { repairSavedDraw } from '../core/normalization';
 import type { TournamentState } from '../core/state';
 
@@ -18,7 +19,7 @@ export interface TournamentSnapshot {
 	snapshotSchemaVersion: number;
 	exportedAt: string;
 	metadata: TournamentSnapshotMetadata;
-	state: Omit<TournamentState, 'ui' | 'historyData'>;
+	state: ServerRelevantState;
 }
 
 interface LegacyTournamentExport {
@@ -30,7 +31,11 @@ interface LegacyTournamentExport {
 	exportedAt?: string;
 }
 
-type ServerRelevantState = TournamentSnapshot['state'];
+type ServerRelevantState = {
+	[Key in keyof TournamentState as Key extends 'ui' | 'historyData'
+		? never
+		: Key]: TournamentState[Key];
+};
 
 function deepClone<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value)) as T;
@@ -109,7 +114,7 @@ export function createTournamentSnapshot(
 export function restoreTournamentStateFromSnapshot(
 	snapshot: TournamentSnapshot
 ): Partial<TournamentState> {
-	const state = deepClone(snapshot.state);
+	const state = expandRoundByes(deepClone(snapshot.state));
 	if (!Array.isArray(state.divisions)) state.divisions = [];
 	if (!isObject(state.divisionCourtNames)) state.divisionCourtNames = {};
 	if (!Array.isArray(state.customCourtNames)) state.customCourtNames = [];
@@ -345,9 +350,7 @@ export function parseTournamentSnapshot(
 	const parsed = typeof input === 'string' ? (JSON.parse(input) as unknown) : input;
 
 	if (isTournamentSnapshot(parsed)) {
-		return parsed.snapshotSchemaVersion === 1
-			? migrateV1Snapshot(parsed)
-			: deepClone(parsed);
+		return parsed.snapshotSchemaVersion === 1 ? migrateV1Snapshot(parsed) : deepClone(parsed);
 	}
 
 	if (isLegacyTournamentExport(parsed)) {
